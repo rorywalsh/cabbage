@@ -1258,8 +1258,10 @@ void CabbageAudioApp::midiCallback(double deltatime, std::vector<uint8_t> *msg, 
             noteId = nextNoteId++;
 
             // Calculate sample offset (if needed)
-            // For now, we'll set it to 0, but you can calculate it based on deltatime
-            sampleOffset = static_cast<uint32_t>(deltatime * 44100); // Assuming 44100 Hz sample rate
+            // Note: sampleOffset is currently unused by the standalone MIDI-in
+            // path (ReadMidiData drains noteEvents without it); kept for host
+            // forwarding, using the actual sample rate rather than a fixed 44.1k.
+            sampleOffset = static_cast<uint32_t>(deltatime * app->processor->getSampleRate());
         }
     }
 
