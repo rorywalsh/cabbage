@@ -773,6 +773,9 @@ void CabbageProcessor::process(float **inputs, float **outputs, std::size_t bloc
         {
             if (csndIndex >= cabbage.getKsmps())
             {
+                // Record the block-relative position of this k-cycle so outgoing
+                // MIDI can be timestamped with a within-block sample offset.
+                cabbage.setCurrentBlockSampleOffset(static_cast<uint32_t>(i));
                 cabbage.performKsmps();
                 csndIndex = 0;
             }
@@ -2024,6 +2027,7 @@ int CabbageProcessor::OpenMidiOutputDevice(CSOUND *csound, void **userData, cons
 //========================================================================================
 int CabbageProcessor::WriteMidiData(CSOUND* csound, void *_userData, const unsigned char *mbuf, int nbytes)
 {
+    (void)csound; // the callback signature requires it; the offset comes from the engine
     auto *engineData = static_cast<cabbage::Engine *>(_userData);
     if (!engineData || nbytes <= 0)
         return 0;
@@ -2031,20 +2035,17 @@ int CabbageProcessor::WriteMidiData(CSOUND* csound, void *_userData, const unsig
     // Get processor from engine to access MIDI output callback
     auto& processor = engineData->getProcessor();
 
-    double absSamplePos = 0.0;
-    try {
-        absSamplePos = double(csoundGetCurrentTimeSamples(csound) - engineData->getTotalSamples());
-    } catch (...) {
-        absSamplePos = 0.0;
-    }
-
-    // lattice::logDebug << "WriteMidiData: nbytes=" << nbytes
-    //                   << " status=0x" << std::hex << (int)mbuf[0] << std::dec
-    //                   << " engineData=" << engineData
-    //                   << " processor=" << &processor;
+    // The sample offset is a position *within the current audio block*
+    // (CLAP/VST3/AU expect 0..frames-1). It is recorded in process() right
+    // before each performKsmps() call. Previously this was computed as
+    // csoundGetCurrentTimeSamples() - getTotalSamples(), a difference of two
+    // absolute counters that produced a constant offset (and, after a Csound
+    // reset, a negative value that wrapped to a huge uint32_t), so MIDI was
+    // never sample-accurate.
+    const uint32_t sampleOffset = engineData->getCurrentBlockSampleOffset();
 
     // Pass raw MIDI directly to host
-    processor.sendRawMidi(mbuf, nbytes, absSamplePos);  
+    processor.sendRawMidi(mbuf, nbytes, sampleOffset);
 
     return nbytes;
 }

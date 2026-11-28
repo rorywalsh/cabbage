@@ -260,6 +260,12 @@ class Engine
     long long getTotalSamples() const { return totalSamplesCounter.load(); }
     void incrementTotalSamples(){   totalSamplesCounter.fetch_add(1);   }
 
+    // Block-relative sample position of the current k-cycle, recorded in
+    // process() just before each performKsmps() call. Outgoing MIDI is stamped
+    // with this within-block offset (CLAP/VST3/AU expect 0..frames-1).
+    uint32_t getCurrentBlockSampleOffset() const { return currentBlockSampleOffset.load(); }
+    void setCurrentBlockSampleOffset(uint32_t offset) { currentBlockSampleOffset.store(offset); }
+
   private:
     void addOpcodes();
 
@@ -306,6 +312,7 @@ class Engine
     std::unordered_map<std::string, nlohmann::json> runtimeOverrides;
     mutable std::mutex runtimeOverridesMutex;
     std::atomic<long long> totalSamplesCounter {0};
+    std::atomic<uint32_t> currentBlockSampleOffset {0};
     bool csoundOutputEnabled = false;
 };
 } // namespace cabbage
