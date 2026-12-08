@@ -13,7 +13,7 @@ instead of stalling the whole binary.
 | File | Cases | Tag | What it needs |
 |---|---|---|---|
 | `CabbageAppTests.cpp` | 16 | `[CabbageApp]`, `[CabbageApp][TrigStructs]`, `[CabbageAudioApp::AudioConfig]`, `[CabbageAudioApp]` | Csound + a vscabbage checkout (widget sources) |
-| `JsoncParsingTests.cpp` | 7 | `[JSONC]` | Csound; one case also needs vscabbage |
+| `JsoncParsingTests.cpp` | 9 | `[JSONC]` | Csound; one case also needs vscabbage |
 | `TestCsdFiles.h` | — | — | Embedded `.csd` fixtures (no files needed at runtime) |
 | `FileBrowseStub.cpp` | — | — | Stubs the native file dialog |
 
@@ -158,7 +158,7 @@ zero. String property reads are i-time (the plain `S` form); k-time string reads
 
 ---
 
-## `JsoncParsingTests.cpp` — 7 cases
+## `JsoncParsingTests.cpp` — 9 cases
 
 JSON-with-comments support across three parsing paths: widget descriptors read from JS,
 the `<Cabbage>` section of a CSD, and widget routing for CSD loading.
@@ -185,10 +185,19 @@ rotary slider, including the slider channel.
 A `<Cabbage>` section containing only `#include "widgets.json"` resolves the external file
 and loads its form widget.
 
-### 7. `the shipped CustomWidgetTemplate descriptor parses`
-When `TEST_VSCABBAGE_DIR` is defined, parses the real
-`cabbage/widgets/CustomWidgetTemplate.js`; if the file is unavailable, records an explicit
-`SUCCEED` (skip). Asserts `type == "customWidget"` and a channel array.
+### 7. `widget descriptor common defaults are injected`
+Checks that `WidgetDescriptors::applyDefaultWidgetProps()` supplies `type`, `zIndex`,
+`visible`, `active`, `automatable` and `persistence` from a minimal props object.
+
+### 8. `widget descriptor defaults preserve explicit values`
+Explicit widget values (`visible`, `automatable`, partial `persistence`) survive injection;
+the descriptor `type` is always taken from the registered widget type.
+
+### 9. `the shipped CustomWidgetTemplate descriptor parses`
+When `TEST_VSCABBAGE_DIR` is defined, extracts the real
+`cabbage/widgets/CustomWidgetTemplate.js` and applies the backend defaults; if the file is
+unavailable, records an explicit `SUCCEED` (skip). Asserts `type == "customWidget"` and a
+channel array.
 
 ---
 

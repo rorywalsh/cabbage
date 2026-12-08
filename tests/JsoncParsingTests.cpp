@@ -270,6 +270,42 @@ endin
     REQUIRE(widgets[0]["size"]["width"] == 320);
 }
 
+TEST_CASE("widget descriptor common defaults are injected", "[JSONC]")
+{
+    const auto props = nlohmann::json::parse(R"JS({
+        "bounds": { "top": 0, "left": 0, "width": 100, "height": 30 },
+        "channels": [{ "id": "test", "event": "valueChanged" }]
+    })JS");
+
+    const auto result = cabbage::WidgetDescriptors::applyDefaultWidgetProps(props, "button");
+
+    REQUIRE(result["type"] == "button");
+    REQUIRE(result["zIndex"] == 0);
+    REQUIRE(result["visible"] == true);
+    REQUIRE(result["active"] == true);
+    REQUIRE(result["automatable"] == false);
+    REQUIRE(result["persistence"]["preset"] == true);
+    REQUIRE(result["persistence"]["session"] == true);
+}
+
+TEST_CASE("widget descriptor defaults preserve explicit values", "[JSONC]")
+{
+    const auto props = nlohmann::json::parse(R"JS({
+        "type": "ignored",
+        "visible": false,
+        "automatable": true,
+        "persistence": { "session": false }
+    })JS");
+
+    const auto result = cabbage::WidgetDescriptors::applyDefaultWidgetProps(props, "rotarySlider");
+
+    REQUIRE(result["type"] == "rotarySlider");
+    REQUIRE(result["visible"] == false);
+    REQUIRE(result["automatable"] == true);
+    REQUIRE(result["persistence"]["preset"] == true);
+    REQUIRE(result["persistence"]["session"] == false);
+}
+
 #ifdef TEST_VSCABBAGE_DIR
 TEST_CASE("the shipped CustomWidgetTemplate descriptor parses", "[JSONC]")
 {
@@ -282,7 +318,8 @@ TEST_CASE("the shipped CustomWidgetTemplate descriptor parses", "[JSONC]")
     }
 
     const std::string js((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-    const auto j = cabbage::File::extractPropsFromJS(js);
+    const auto extracted = cabbage::File::extractPropsFromJS(js);
+    const auto j = cabbage::WidgetDescriptors::applyDefaultWidgetProps(extracted, "customWidget");
 
     REQUIRE(j.is_object());
     REQUIRE(j["type"] == "customWidget");
