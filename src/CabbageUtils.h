@@ -28,6 +28,7 @@
 #include <choc/audio/choc_SampleBuffers.h>
 #include <set>
 #include <filesystem>
+#include <utility>
 #include <future>
 #include <thread>
 #include <chrono>
@@ -357,6 +358,56 @@ public:
 class WidgetDescriptors
 {
 public:
+    /**
+     * Fills the common descriptor fields that the JS framework owns at
+     * runtime. Widget source files no longer need to repeat these literals.
+     */
+    static nlohmann::json applyDefaultWidgetProps(nlohmann::json props, const std::string &widgetType)
+    {
+        if (!props.is_object())
+        {
+            return props;
+        }
+
+        props["type"] = widgetType;
+
+        if (!props.contains("zIndex"))
+        {
+            props["zIndex"] = 0;
+        }
+        if (!props.contains("visible"))
+        {
+            props["visible"] = true;
+        }
+        if (!props.contains("active"))
+        {
+            props["active"] = true;
+        }
+        if (!props.contains("automatable"))
+        {
+            props["automatable"] = false;
+        }
+
+        if (!props.contains("persistence") || !props["persistence"].is_object())
+        {
+            props["persistence"] = {{"preset", true}, {"session", true}};
+        }
+        else
+        {
+            if (!props["persistence"].contains("preset"))
+            {
+                props["persistence"]["preset"] = true;
+            }
+            if (!props["persistence"].contains("session"))
+            {
+                props["persistence"]["session"] = true;
+            }
+        }
+
+        return props;
+    }
+
+
     // Utility function to get full list of widget types contained in widgets directory
     // Scans ALL configured widget directories (built-in + custom)
     static std::vector<std::string> getWidgetTypes()
@@ -535,7 +586,12 @@ public:
                 if (!jsFileContents.empty())
                 {
                     lattice::logDebug << "Found widget descriptor for '" << widgetType << "' in: " << widgetPath;
-                    return cabbage::File::extractPropsFromJS(jsFileContents);
+                    auto props = cabbage::File::extractPropsFromJS(jsFileContents);
+                    if (!props.is_object() || props.empty())
+                    {
+                        return {};
+                    }
+                    return WidgetDescriptors::applyDefaultWidgetProps(std::move(props), widgetType);
                 }
                 else
                 {
