@@ -928,16 +928,19 @@ size_t findMatchingBrace(const std::string &text, size_t openBracePos)
 // object might not be found...
 nlohmann::json File::extractPropsFromJS(const std::string &jsContent)
 {
-    const std::string propsKey = "this.props =";
+    const std::string propsKey = "static initialProps";
     const size_t propsPos = jsContent.find(propsKey);
 
     if (propsPos != std::string::npos)
     {
-        // Start of the actual props object (after "this.props =")
-        const size_t start = jsContent.find('{', propsPos);
+        // Start of the actual props object (after "static initialProps =")
+        const size_t equals = jsContent.find('=', propsPos);
+        const size_t start = equals == std::string::npos
+            ? std::string::npos
+            : jsContent.find('{', equals);
         if (start == std::string::npos)
         {
-            std::cerr << "No opening brace for props found." << std::endl;
+            std::cerr << "No opening brace for initialProps found." << std::endl;
             return {};
         }
 
@@ -971,7 +974,7 @@ nlohmann::json File::extractPropsFromJS(const std::string &jsContent)
     }
     else
     {
-        std::cerr << "No props object found in the JavaScript file." << std::endl;
+        std::cerr << "No static initialProps object found in the JavaScript file." << std::endl;
     }
 
     return {};
