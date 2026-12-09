@@ -144,7 +144,7 @@ jobs:
       - name: Validate the AUv2 plugin
         timeout-minutes: 5
         run: |
-          python3 tools/ci/run_pluginval.py \
+          python3 tools/ci/run_auval.py \
             --plugin "build/CabbagePluginEffectAUv2/CabbagePluginEffectAUv2_assets/Release/CabbagePluginEffectAUv2.component"
 
       - name: Validate the 2+2 CLAP layout
