@@ -50,8 +50,13 @@ class CabbageProcessor : public lattice::Processor
     // Set up channel config
     void addChannels(const std::string &config = "");
 
-    // Process method to handle audio processing
+    // Process method to handle audio processing. The legacy overload is used by
+    // the standalone app and tests; the count-aware overload is used by CLAP
+    // hosts and is told exactly how many channels the host provided.
     void process(float **inputs, float **outputs, std::size_t blockSize) override;
+    void processWithChannelCounts(float **inputs, uint32_t numInputs,
+                                  float **outputs, uint32_t numOutputs,
+                                  std::size_t blockSize) override;
 
     // Set a parameter value
     void setParameter(int paramId, double value) override;
@@ -210,6 +215,8 @@ private:
 #endif // LATTICE_HAS_ARA || CabbageApp
     void onIdle();
     void onIdleScheduler();
+    void processImpl(float **inputs, int numInputs, float **outputs,
+                     int numOutputs, std::size_t blockSize);
     // Runs a populate directory scan for a widget channel and delivers the
     // resulting items through the opcode queue (populate re-triggering
     // suppressed). Internal worker behind triggerInitialPopulate() and the

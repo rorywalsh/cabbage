@@ -1,0 +1,22 @@
+diff --git a/choc/gui/choc_WebView.h b/choc/gui/choc_WebView.h
+index fcfdf42..bd653c9 100644
+--- a/choc/gui/choc_WebView.h
++++ b/choc/gui/choc_WebView.h
+@@ -913,6 +913,17 @@ private:
+                              }),
+                              "v@:@@@");
+ 
++            class_addMethod (delegateClass, sel_registerName ("webViewWebContentProcessDidTerminate:"),
++                             (IMP) (+[](id self, SEL, id)
++                             {
++                                 // WKWebView's content process can be reclaimed while the
++                                 // view is hidden. Reload the page instead of leaving a
++                                 // permanently blank view.
++                                 if (auto p = getPimpl (self))
++                                     p->navigate ({});
++                             }),
++                             "v@:@");
++
+             class_addMethod (delegateClass, sel_registerName ("webView:stopURLSchemeTask:"), (IMP) (+[](id, SEL, id, id) {}), "v@:@@");
+ 
+             class_addMethod (delegateClass, sel_registerName ("webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:"),

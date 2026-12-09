@@ -1,0 +1,66 @@
+diff --git a/src/detail/auv2/auv2_base_classes.h b/src/detail/auv2/auv2_base_classes.h
+index 123d61c..7c15dfb 100644
+--- a/src/detail/auv2/auv2_base_classes.h
++++ b/src/detail/auv2/auv2_base_classes.h
+@@ -370,6 +370,12 @@ class WrapAsAUV2 : public ausdk::AUBase,
+   // baked in when the entry point was generated. \see auv2TypeFromComponentType
+   AUV2_Type _autype;
+ 
++  // Most recent stream-format request on the main bus. A failed SetProperty
++  // leaves the old format in place, so Initialize() must compare the request
++  // with the effective format instead of trusting the AU's current state.
++  std::atomic<int> _requestedInputChannels{-1};
++  std::atomic<int> _requestedOutputChannels{-1};
++
+   // connection from plugin to view
+   ui_connection _uiconn;
+   // Written on the main thread as the editor comes and goes, read from whatever
+diff --git a/src/wrapasauv2.cpp b/src/wrapasauv2.cpp
+index b63ab9d..2bb08c8 100644
+--- a/src/wrapasauv2.cpp
++++ b/src/wrapasauv2.cpp
+@@ -248,6 +248,25 @@ OSStatus WrapAsAUV2::Initialize()
+   auto res = Base::Initialize();
+   if (res != noErr) return res;
+ 
++  // A rejected SetProperty(kAudioUnitProperty_StreamFormat) leaves the
++  // previous stream format in place. Compare the host's last request with the
++  // format the AU will actually render; otherwise Initialize() reports success
++  // even though the host asked for an unsupported channel count.
++  const int requestedInputs = _requestedInputChannels.load(std::memory_order_relaxed);
++  const int requestedOutputs = _requestedOutputChannels.load(std::memory_order_relaxed);
++  if (requestedInputs >= 0 && Inputs().GetNumberOfElements() > 0)
++  {
++    const auto effectiveInputs =
++        static_cast<int>(Input(0).GetStreamFormat().mChannelsPerFrame);
++    if (requestedInputs != effectiveInputs) return kAudioUnitErr_FormatNotSupported;
++  }
++  if (requestedOutputs >= 0 && Outputs().GetNumberOfElements() > 0)
++  {
++    const auto effectiveOutputs =
++        static_cast<int>(Output(0).GetStreamFormat().mChannelsPerFrame);
++    if (requestedOutputs != effectiveOutputs) return kAudioUnitErr_FormatNotSupported;
++  }
++
+   // activating the plugin in AU can happen in the Audio Thread (Logic Pro)
+   // CLAP does not want it, therefore the wrapper insists on being in the
+   // main thread
+@@ -1448,6 +1467,18 @@ OSStatus WrapAsAUV2::SetProperty(AudioUnitPropertyID inID, AudioUnitScope inScop
+         break;
+     }
+   }
++  if (inID == kAudioUnitProperty_StreamFormat && inData &&
++      inDataSize >= sizeof(AudioStreamBasicDescription))
++  {
++    const auto* format = static_cast<const AudioStreamBasicDescription*>(inData);
++    if (inScope == kAudioUnitScope_Input && inElement == 0)
++      _requestedInputChannels.store(static_cast<int>(format->mChannelsPerFrame),
++                                    std::memory_order_relaxed);
++    else if (inScope == kAudioUnitScope_Output && inElement == 0)
++      _requestedOutputChannels.store(static_cast<int>(format->mChannelsPerFrame),
++                                     std::memory_order_relaxed);
++  }
++
+   auto xxx = Base::SetProperty(inID, inScope, inElement, inData, inDataSize);
+   if (xxx == kAudioUnitErr_InvalidElement)
+   {
