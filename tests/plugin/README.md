@@ -27,5 +27,7 @@ still being fixed:
 
 Any new validator failure is not excluded and will fail CI.
 
-The VST3 and AUv2 artifacts are checked separately with the prebuilt
-`pluginval` release via `tools/ci/run_pluginval.py`.
+The VST3 artifact is checked with the prebuilt `pluginval` release via
+`tools/ci/run_pluginval.py`. The AUv2 component is installed into the user's
+Components directory and checked with Apple's `auval` via
+`tools/ci/run_auval.py`.
