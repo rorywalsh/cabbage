@@ -747,6 +747,19 @@ void CabbageProcessor::processImpl(float **inputs, int numInputs, float **output
     if (!processingEnabled.load(std::memory_order_relaxed))
         return;
 
+    // A host may only call process() from one audio thread, but the standalone
+    // harness and a live audio device can overlap. `csndIndex`, `pos` and the
+    // Csound interleaved buffers are single-threaded state, so reject a
+    // concurrent call instead of corrupting the heap.
+    if (processInProgress.exchange(true, std::memory_order_acquire))
+        return;
+
+    struct ProcessGuard
+    {
+        std::atomic<bool> &flag;
+        ~ProcessGuard() { flag.store(false, std::memory_order_release); }
+    } processGuard{processInProgress};
+
     // Try to acquire a shared lock without blocking. If prepareToPlay() holds the
     // exclusive lock (rebuilding Csound due to an SR change) we must not touch any
     // Csound state — return silence for this block and try again next time.
@@ -793,9 +806,10 @@ void CabbageProcessor::processImpl(float **inputs, int numInputs, float **output
                 outputs[channel][sample] = value;
         };
 
-        for (int i = 0; i < static_cast<int>(blockSize); i++, ++csndIndex)
+        const int ksmps = std::max(1, cabbage.getKsmps());
+        for (int i = 0; i < static_cast<int>(blockSize); ++i)
         {
-            if (csndIndex >= cabbage.getKsmps())
+            if (csndIndex >= ksmps)
             {
                 // Record the block-relative position of this k-cycle so outgoing
                 // MIDI can be timestamped with a within-block sample offset.
@@ -836,6 +850,7 @@ void CabbageProcessor::processImpl(float **inputs, int numInputs, float **output
                     writeOutput(outputChannel, i, cabbage.getSpOut(outputChannel + pos));
                 }
             }
+            ++csndIndex;
         }
 
         // Flush channel cache once per audio block (not per sample!)

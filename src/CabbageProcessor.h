@@ -233,6 +233,7 @@ private:
                         bool openAtLastKnownLocation);
     std::string generateErrorPageHtml(const std::string &errors);
     std::atomic<bool> processingEnabled{false};  // Start disabled, enabled in prepareToPlay()
+    std::atomic<bool> processInProgress{false};  // Reject re-entrant/concurrent process() calls
     std::shared_mutex audioEngineMutex;           // Shared: process() readers; Exclusive: prepareToPlay() writer
     bool uiIsOpen = false;
     bool allowDequeuing = false;
