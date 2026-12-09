@@ -12,7 +12,7 @@ instead of stalling the whole binary.
 
 | File | Cases | Tag | What it needs |
 |---|---|---|---|
-| `CabbageAppTests.cpp` | 16 | `[CabbageApp]`, `[CabbageApp][TrigStructs]`, `[CabbageAudioApp::AudioConfig]`, `[CabbageAudioApp]` | Csound + a vscabbage checkout (widget sources) |
+| `CabbageAppTests.cpp` | 17 | `[CabbageApp]`, `[CabbageApp][TrigStructs]`, `[CabbageAudioApp::AudioConfig]`, `[CabbageAudioApp]` | Csound + a vscabbage checkout (widget sources) |
 | `JsoncParsingTests.cpp` | 9 | `[JSONC]` | Csound; one case also needs vscabbage |
 | `TestCsdFiles.h` | — | — | Embedded `.csd` fixtures (no files needed at runtime) |
 | `FileBrowseStub.cpp` | — | — | Stubs the native file dialog |
@@ -65,7 +65,7 @@ Windows ARM:
 
 ---
 
-## `CabbageAppTests.cpp` — 16 cases
+## `CabbageAppTests.cpp` — 17 cases
 
 ### 1. `Basic CabbageApp construction and functionality`
 Builds an app with `--file test.csd`. Sections cover: audio-device scanning does not throw;
@@ -156,6 +156,12 @@ properties with `cabbageSet` at init; `instr 2` reads them back with `cabbageGet
 zero. String property reads are i-time (the plain `S` form); k-time string reads use the
 `Sk`/struct trigger forms, covered separately by `trigStructsSolo`.
 
+### 17. `Multichannel processor clamps to the host channel count`
+Loads `quadPassThrough` (4-in/4-out) but supplies only two input and two output buffers.
+Calls the count-aware process entry point repeatedly and verifies that the output stays
+finite. This is the regression test for the host/CSD channel-count mismatch that used to
+write past the end of the host's output array.
+
 ---
 
 ## `JsoncParsingTests.cpp` — 9 cases
@@ -207,6 +213,7 @@ channel array.
 |---|---|
 | `basicOscillator` | stress, resave, stdin `onFileChanged` |
 | `rotarySliders` | stdin/stdout pipe communication |
+| `quadPassThrough` | multichannel host/CSD channel-count clamp |
 | `cabbageSet` | `cabbageSet` JSON message capture |
 | `cabbageJson` | classic JSON opcodes |
 | `cabbageJsonFunc` | functional-syntax JSON opcodes |
@@ -240,7 +247,9 @@ channel array.
 
 ## Currently not covered
 
-- Plugin (VST3/CLAP/AU) hosting and ARA behaviour.
+- Full plugin (VST3/CLAP/AU) hosting and ARA behaviour. The CLAP contract is
+  checked by `tools/ci/run_clap_validator.py`, and the VST3/AU wrappers by
+  `tools/ci/run_pluginval.py`, against the fixtures in `tests/plugin/`.
 - Export/encryption (Pro) paths.
 - Audio-thread performance/dropout checks.
 - Visual/webview behaviour — covered by the `vscabbage` unit + integration suites.
