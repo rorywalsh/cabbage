@@ -39,7 +39,7 @@ CabbageApp --list-opcodes [--output path/to/opcodes.json]
 
 Without `--output`, the JSON is written to stdout. The build output is packaged alongside `CabbageApp` in the CI bundles; when copying the app into another distribution, copy `opcodes.json` with it.
 
-The `version` field is the **CabbageApp backend version** (`CABBAGE_VERSION`), not the vscabbage extension version. `gitCommit` and `buildDate` identify the exact backend build. The extension has its own version in vscabbage's `package.json`; the two are independent because the backend is reused across extension releases. Consumers should treat `opcodes` and `structs` as the source of truth and use the version fields only for display and cache invalidation.
+The `version` field is the **CabbageApp backend version** (`CABBAGE_VERSION`), not the vscabbage extension version. Development builds default to `0.0.100-dev+<git-sha>` so every push is distinguishable; release builds override it with `-DCABBAGE_VERSION=...`. `gitCommit` and `buildDate` identify the exact backend build. The extension has its own version in vscabbage's `package.json`; the two are independent because the backend is reused across extension releases. Consumers should treat `opcodes` and `structs` as the source of truth and use the version fields only for display and cache invalidation.
 
 
 ### Getting started with Cabbage3
