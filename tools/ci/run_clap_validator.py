@@ -18,6 +18,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import urllib.request
 import zipfile
@@ -94,6 +95,14 @@ def download_validator() -> Path:
         shutil.rmtree(extracted)
     with zipfile.ZipFile(archive) as zf:
         zf.extractall(extracted)
+
+    # The Unix release assets wrap the executable in a .tar.gz inside the zip,
+    # while Windows ships clap-validator.exe directly.
+    if not exe.exists():
+        for tarball in sorted(extracted.rglob("*.tar.gz")) + sorted(extracted.rglob("*.tgz")):
+            with tarfile.open(tarball) as tf:
+                tf.extractall(extracted)
+            tarball.unlink(missing_ok=True)
 
     if not exe.exists():
         # Be tolerant of a future archive layout change.
