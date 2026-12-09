@@ -3,8 +3,11 @@ cmake_minimum_required(VERSION 3.25)
 cmake_policy(SET CMP0091 NEW)
 cmake_policy(SET CMP0149 NEW)
 
-# Set the version of the Cabbage project
-set(CABBAGE_VERSION 0.0.100)
+# Set the version of the Cabbage project. Can be overridden from the command
+# line (e.g. -DCABBAGE_VERSION=3.1.0) by release builds.
+if(NOT DEFINED CABBAGE_VERSION)
+    set(CABBAGE_VERSION 0.0.100)
+endif()
 # Build options
 option(CABBAGE_ENABLE_TESTS "Build tests in addition to main app" OFF)
 option(USER_LIB "Output AU plugins directly to ~/Library/Audio/Plug-Ins/Components without Debug subdirectory" OFF)
@@ -270,6 +273,7 @@ include(${LATTICE_ROOT_DIR}/cmake/lattice.cmake)
 set(PROJECT_NAME ${CABBAGE_BUILD_TARGET})
 set(CLAP_WRAPPER_OUTPUT_NAME ${PROJECT_NAME})
 add_compile_definitions(${CABBAGE_BUILD_TARGET})
+add_compile_definitions(CABBAGE_VERSION="${CABBAGE_VERSION}")
 
 # ----------------------------
 # Define opcode-related source files
@@ -296,6 +300,8 @@ set(CABBAGE_OPCODE_SOURCES
     "${CMAKE_SOURCE_DIR}/src/opcodes/CabbageJsonOpcodes.cpp"
     "${CMAKE_SOURCE_DIR}/src/opcodes/CabbageARAOpcodes.h"
     "${CMAKE_SOURCE_DIR}/src/opcodes/CabbageARAOpcodes.cpp"
+    "${CMAKE_SOURCE_DIR}/src/opcodes/CabbageOpcodeManifest.h"
+    "${CMAKE_SOURCE_DIR}/src/opcodes/CabbageOpcodeManifest.cpp"
 )
 
 # ----------------------------
@@ -413,6 +419,16 @@ if (CabbageApp STREQUAL "${CABBAGE_BUILD_TARGET}")
         CXX_STANDARD_REQUIRED ON
     )
 
+    # Ship a machine-readable description of the opcodes this binary actually
+    # registers next to the executable. Editor tooling (csound-lsp / vscabbage)
+    # reads this instead of trying to infer signatures from the manual.
+    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+        COMMAND $<TARGET_FILE:${PROJECT_NAME}> --list-opcodes
+                --output=$<TARGET_FILE_DIR:${PROJECT_NAME}>/opcodes.json
+        COMMENT "Writing opcodes.json next to ${PROJECT_NAME}"
+        VERBATIM
+    )
+
     if(LINUX AND TARGET WebViewProcess)
         add_dependencies(${PROJECT_NAME} WebViewProcess)
     endif()
@@ -444,6 +460,7 @@ if (CabbageTests STREQUAL "${CABBAGE_BUILD_TARGET}")
     add_executable(${PROJECT_NAME}
         "${CMAKE_SOURCE_DIR}/tests/CabbageAppTests.cpp"
         "${CMAKE_SOURCE_DIR}/tests/JsoncParsingTests.cpp"
+        "${CMAKE_SOURCE_DIR}/tests/OpcodeManifestTests.cpp"
         "${CMAKE_SOURCE_DIR}/tests/TestCsdFiles.h"
         ${CABBAGE_TEST_SOURCES}
         ${CABBAGE_OPCODE_SOURCES}
