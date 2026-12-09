@@ -18,6 +18,7 @@
  */
 
 #include "CabbageAudioApp.h"
+#include "opcodes/CabbageOpcodeManifest.h"
 #include <thread>
 #include <chrono>
 #include <csignal>
@@ -25,6 +26,7 @@
 #include <filesystem>
 #include <iomanip>
 #include <sstream>
+#include <string>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -118,7 +120,34 @@ BOOL WINAPI consoleHandler(DWORD signal)
 }
 #endif
 
+// Detects the one-shot `--list-opcodes` mode used to generate opcodes.json
+// next to the binary. Optional `--output PATH` / `--output=PATH` writes the
+// manifest to a file instead of stdout.
+static bool isOpcodeManifestRequest(int argc, char *argv[], std::string &outputPath)
+{
+    bool requested = false;
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::string arg = argv[i];
+        if (arg == "--list-opcodes")
+            requested = true;
+        else if (arg.rfind("--output=", 0) == 0)
+            outputPath = arg.substr(9);
+        else if (arg == "--output" && i + 1 < argc)
+            outputPath = argv[++i];
+    }
+    return requested;
+}
+
 int main(int argc, char* argv[]) {
+    // Machine-readable opcode manifest, used by csound-lsp / vscabbage.
+    // Handle this before any Csound/audio/settings initialisation.
+    {
+        std::string outputPath;
+        if (isOpcodeManifestRequest(argc, argv, outputPath))
+            return cabbage::writeCabbageOpcodeManifest(outputPath) ? 0 : 1;
+    }
+
     // Set up signal handling
     std::signal(SIGTERM, signalHandler);
     std::signal(SIGINT, signalHandler);

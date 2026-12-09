@@ -23,7 +23,7 @@
 #include "encrypt.h"
 #endif
 #include "CabbageProcessor.h"
-#include "opcodes/CabbageARAOpcodes.h"
+#include "opcodes/CabbageOpcodeManifest.h"
 
 #include <choc/text/choc_StringUtilities.h>
 #include <algorithm>
@@ -68,143 +68,7 @@ void Engine::teardownCsound()
 
 void Engine::addOpcodes()
 {
-    // The order in which these are registered is important!
-
-    // Plugin structs must be registered before any struct-typed opcode entry
-    // and before Compile() resolves orchestra types. When unavailable (a
-    // Csound older than csound PR #3356) the struct overloads are skipped and
-    // only the legacy multi-output forms remain.
-    CSOUND *cs = csound->GetCsound();
-    lattice::logDebug << "Cabbage: RegisterStruct API present: "
-                     << (cs != nullptr && cs->RegisterStruct != nullptr ? "yes" : "no");
-    const CabbageTrigStructStatus trigStructs = registerCabbageTrigStructs(cs);
-    lattice::logDebug << "Cabbage: RegisterStruct CabbageNumTrig: "
-                     << (trigStructs.numOk ? "ok" : "FAILED")
-                     << ", CabbageStrTrig: " << (trigStructs.strOk ? "ok" : "FAILED");
-    if (!trigStructs.numOk || !trigStructs.strOk)
-    {
-        lattice::logError << "Cabbage: struct trigger outputs partially/fully disabled - "
-                            "legacy multi-output forms remain";
-        if (cs != nullptr)
-            cs->Message(cs, "Cabbage: RegisterStruct unavailable - struct trigger outputs disabled\n");
-    }
-
-    csnd::plugin<CabbageSetValue>((csnd::Csound *)csound->GetCsound(), "cabbageSetValue", "", "Si", csnd::thread::i);
-    csnd::plugin<CabbageSetValue>((csnd::Csound *)csound->GetCsound(), "cabbageSetValue", "", "SkP", csnd::thread::k);
-
-    csnd::plugin<CabbageSetInitString>((csnd::Csound *)getCsound()->GetCsound(), "cabbageSet", "", "SW", csnd::thread::i);
-    csnd::plugin<CabbageSetPerfString>((csnd::Csound *)getCsound()->GetCsound(), "cabbageSet", "", "kSSW", csnd::thread::k);
-    
-    csnd::plugin<CabbageSetInitMYFLT>((csnd::Csound *)getCsound()->GetCsound(), "cabbageSet", "", "SSM", csnd::thread::i);
-    csnd::plugin<CabbageSetPerfMYFLT>((csnd::Csound *)getCsound()->GetCsound(), "cabbageSet", "", "kSSM", csnd::thread::k);
-    
-
-    csnd::plugin<CabbageSetInitMYFLTArray>((csnd::Csound *)getCsound()->GetCsound(), "cabbageSet", "", "SSi[]", csnd::thread::i);
-    csnd::plugin<CabbageSetPerfMYFLTArray>((csnd::Csound *)getCsound()->GetCsound(), "cabbageSet", "", "kSSk[]", csnd::thread::k);
-    csnd::plugin<CabbageSetInitStringArray>((csnd::Csound *)getCsound()->GetCsound(), "cabbageSet", "", "SSS[]", csnd::thread::i);
-
-    csnd::plugin<CabbageGetValue>((csnd::Csound *)getCsound()->GetCsound(), "cabbageGetValue", "i", "S", csnd::thread::i);
-    csnd::plugin<CabbageGetValue>((csnd::Csound *)getCsound()->GetCsound(), "cabbageGetValue", "k", "S", csnd::thread::ik);
-    csnd::plugin<CabbageGetValueString>((csnd::Csound *)getCsound()->GetCsound(), "cabbageGetValue", "S", "S", csnd::thread::i);
-    csnd::plugin<CabbageGetValueWithTrigger>((csnd::Csound *)getCsound()->GetCsound(), "cabbageGetValue", "kk", "S", csnd::thread::ik);
-    csnd::plugin<CabbageGetValueStringWithTrigger>((csnd::Csound *)getCsound()->GetCsound(), "cabbageGetValue", "Sk", "S", csnd::thread::k);
-    if (trigStructs.numOk)
-    {
-        const int32_t rc = csnd::plugin<CabbageGetValueStruct>(
-            (csnd::Csound *)getCsound()->GetCsound(), "cabbageGetValue", ":CabbageNumTrig;", "S", csnd::thread::ik);
-        lattice::logDebug << "Cabbage: cabbageGetValue :CabbageNumTrig; registration rc=" << rc;
-    }
-    if (trigStructs.strOk)
-    {
-        const int32_t rc = csnd::plugin<CabbageGetValueStringStruct>(
-            (csnd::Csound *)getCsound()->GetCsound(), "cabbageGetValue", ":CabbageStrTrig;", "S", csnd::thread::k);
-        lattice::logDebug << "Cabbage: cabbageGetValue :CabbageStrTrig; registration rc=" << rc;
-    }
-
-    csnd::plugin<CabbageGetStringArray>((csnd::Csound *)getCsound()->GetCsound(), "cabbageGet", "S[]", "SS", csnd::thread::i);
-    csnd::plugin<CabbageGetMYFLT>((csnd::Csound *)getCsound()->GetCsound(), "cabbageGet", "k", "SW", csnd::thread::ik);
-    csnd::plugin<CabbageGetMYFLT>((csnd::Csound *)getCsound()->GetCsound(), "cabbageGet", "i", "SS", csnd::thread::i);
-    csnd::plugin<CabbageGetString>((csnd::Csound *)getCsound()->GetCsound(), "cabbageGet", "S", "SS", csnd::thread::i);
-    
-    csnd::plugin<CabbageGetStringWithTrigger>((csnd::Csound *)getCsound()->GetCsound(), "cabbageGet", "Sk", "SS", csnd::thread::k);
-    if (trigStructs.strOk)
-    {
-        const int32_t rc = csnd::plugin<CabbageGetStringStruct>(
-            (csnd::Csound *)getCsound()->GetCsound(), "cabbageGet", ":CabbageStrTrig;", "SS", csnd::thread::k);
-        lattice::logDebug << "Cabbage: cabbageGet :CabbageStrTrig; registration rc=" << rc;
-    }
-
-    csnd::plugin<CabbageWidgetHasKey>((csnd::Csound *)getCsound()->GetCsound(), "cabbageHasKey", "i", "SS", csnd::thread::i);
-    csnd::plugin<CabbageWidgetHasKey>((csnd::Csound *)getCsound()->GetCsound(), "cabbageHasKey", "k", "SW", csnd::thread::ik);
-
-    csnd::plugin<CabbageJsonGetString>((csnd::Csound *)getCsound()->GetCsound(), "cabbageJsonGet", "S", "SS", csnd::thread::i);
-    csnd::plugin<CabbageJsonGetString>((csnd::Csound *)getCsound()->GetCsound(), "cabbageJsonGet", "S", "SS", csnd::thread::k);
-    csnd::plugin<CabbageJsonGetStringWithTrigger>((csnd::Csound *)getCsound()->GetCsound(), "cabbageJsonGet", "Sk", "SS", csnd::thread::k);
-    if (trigStructs.strOk)
-    {
-        const int32_t rc = csnd::plugin<CabbageJsonGetStringStruct>(
-            (csnd::Csound *)getCsound()->GetCsound(), "cabbageJsonGet", ":CabbageStrTrig;", "SS", csnd::thread::k);
-        lattice::logDebug << "Cabbage: cabbageJsonGet :CabbageStrTrig; registration rc=" << rc;
-    }
-    csnd::plugin<CabbageJsonGetNumber>((csnd::Csound *)getCsound()->GetCsound(), "cabbageJsonGet", "i", "SS", csnd::thread::i);
-    csnd::plugin<CabbageJsonGetNumber>((csnd::Csound *)getCsound()->GetCsound(), "cabbageJsonGet", "k", "SS", csnd::thread::ik);
-    csnd::plugin<CabbageJsonGetStringArray>((csnd::Csound *)getCsound()->GetCsound(), "cabbageJsonGet", "S[]", "SS", csnd::thread::i);
-    csnd::plugin<CabbageJsonGetNumberArray>((csnd::Csound *)getCsound()->GetCsound(), "cabbageJsonGet", "k[]", "SS", csnd::thread::i);
-    csnd::plugin<CabbageJsonHas>((csnd::Csound *)getCsound()->GetCsound(), "cabbageJsonHas", "i", "SS", csnd::thread::i);
-    csnd::plugin<CabbageJsonHas>((csnd::Csound *)getCsound()->GetCsound(), "cabbageJsonHas", "k", "SS", csnd::thread::ik);
-    csnd::plugin<CabbageJsonLen>((csnd::Csound *)getCsound()->GetCsound(), "cabbageJsonLen", "i", "SS", csnd::thread::i);
-    csnd::plugin<CabbageJsonLen>((csnd::Csound *)getCsound()->GetCsound(), "cabbageJsonLen", "k", "SS", csnd::thread::ik);
-    csnd::plugin<CabbageJsonType>((csnd::Csound *)getCsound()->GetCsound(), "cabbageJsonType", "S", "SS", csnd::thread::i);
-    csnd::plugin<CabbageJsonType>((csnd::Csound *)getCsound()->GetCsound(), "cabbageJsonType", "S", "SS", csnd::thread::k);
-    csnd::plugin<CabbageJsonSetString>((csnd::Csound *)getCsound()->GetCsound(), "cabbageJsonSet", "S", "SSS", csnd::thread::i);
-    csnd::plugin<CabbageJsonSetString>((csnd::Csound *)getCsound()->GetCsound(), "cabbageJsonSet", "S", "SSS", csnd::thread::k);
-    csnd::plugin<CabbageJsonSetNumber>((csnd::Csound *)getCsound()->GetCsound(), "cabbageJsonSet", "S", "SSM", csnd::thread::i);
-    csnd::plugin<CabbageJsonSetNumber>((csnd::Csound *)getCsound()->GetCsound(), "cabbageJsonSet", "S", "SSM", csnd::thread::k);
-
-    csnd::plugin<CabbageCreate>((csnd::Csound *)getCsound()->GetCsound(), "cabbageCreate", "", "S", csnd::thread::i);
-    csnd::plugin<CabbageDump>((csnd::Csound *)getCsound()->GetCsound(), "cabbageDump", "", "So", csnd::thread::i);
-    csnd::plugin<CabbageDumpWithTrigger>((csnd::Csound *)getCsound()->GetCsound(), "cabbageDump", "", "kSo", csnd::thread::ik);
-    
-    csnd::plugin<CabbageSaveState>((csnd::Csound *)getCsound()->GetCsound(), "cabbageSaveState", "", "S", csnd::thread::i);
-    csnd::plugin<CabbageSaveStateSelected>((csnd::Csound *)getCsound()->GetCsound(), "cabbageSaveState", "", "SS[]", csnd::thread::i);
-    csnd::plugin<CabbageLoadState>((csnd::Csound *)getCsound()->GetCsound(), "cabbageLoadState", "", "S", csnd::thread::i);
-
-    csnd::plugin<CabbageSendMessage>((csnd::Csound *)getCsound()->GetCsound(), "cabbageSendMessage", "", "S", csnd::thread::i);
-    csnd::plugin<CabbageSendMessage>((csnd::Csound *)getCsound()->GetCsound(), "cabbageSendMessage", "", "kS", csnd::thread::k);
-    
-
-    csnd::plugin<CabbageGetFiles>((csnd::Csound *)getCsound()->GetCsound(), "cabbageGetFiles", "S[]", "SS", csnd::thread::i);
-    csnd::plugin<CabbageCreateFileName>((csnd::Csound *)getCsound()->GetCsound(), "cabbageCreateFileName", "S", "SS", csnd::thread::i);
-    csnd::plugin<CabbageJoinPath>((csnd::Csound *)getCsound()->GetCsound(), "cabbageJoinPath", "S", "SW", csnd::thread::i);
-
-    csnd::plugin<CabbageGetWidgetIds>((csnd::Csound *)getCsound()->GetCsound(), "cabbageGetWidgetIds", "S[]", "", csnd::thread::i);
-    csnd::plugin<CabbageGetWidgetIdsFiltered>((csnd::Csound *)getCsound()->GetCsound(), "cabbageGetWidgetIds", "S[]", "SS", csnd::thread::i);
-    csnd::plugin<CabbageGetWidget>((csnd::Csound *)getCsound()->GetCsound(), "cabbageGetWidget", "S", "S", csnd::thread::i);
-
-#if LATTICE_HAS_ARA || defined(CabbageApp)
-    csnd::plugin<CabbageAraGetNum>((csnd::Csound *)getCsound()->GetCsound(), "cabbageAraGet", "i", "S", csnd::thread::i);
-    csnd::plugin<CabbageAraGetNum>((csnd::Csound *)getCsound()->GetCsound(), "cabbageAraGet", "i", "Si", csnd::thread::i);
-    csnd::plugin<CabbageAraGetNum>((csnd::Csound *)getCsound()->GetCsound(), "cabbageAraGet", "k", "S", csnd::thread::k);
-    csnd::plugin<CabbageAraGetNum>((csnd::Csound *)getCsound()->GetCsound(), "cabbageAraGet", "k", "Sk", csnd::thread::k);
-    csnd::plugin<CabbageAraGetString>((csnd::Csound *)getCsound()->GetCsound(), "cabbageAraGet", "S", "S", csnd::thread::i);
-    csnd::plugin<CabbageAraGetString>((csnd::Csound *)getCsound()->GetCsound(), "cabbageAraGet", "S", "Si", csnd::thread::i);
-    csnd::plugin<CabbageAraGetUpdate>((csnd::Csound *)getCsound()->GetCsound(), "cabbageAraGetUpdate", "k", "", csnd::thread::ik);
-
-    csnd::plugin<CabbageAraGetUpdateEvent>((csnd::Csound *)getCsound()->GetCsound(), "cabbageAraGetUpdateEvent", "Sk", "", csnd::thread::ik);
-    if (trigStructs.strOk)
-    {
-        const int32_t rc = csnd::plugin<CabbageAraGetUpdateEventStruct>(
-            (csnd::Csound *)getCsound()->GetCsound(), "cabbageAraGetUpdateEvent", ":CabbageStrTrig;", "", csnd::thread::ik);
-        lattice::logDebug << "Cabbage: cabbageAraGetUpdateEvent :CabbageStrTrig; registration rc=" << rc;
-    }
-    csnd::plugin<CabbageAraGetSourceSamplesAudio>((csnd::Csound *)getCsound()->GetCsound(), "cabbageAraGetSourceSamples", "a", "aii", csnd::thread::ia);
-    csnd::plugin<CabbageAraGetSourceSamplesK>((csnd::Csound *)getCsound()->GetCsound(), "cabbageAraGetSourceSamples", "k", "kii", csnd::thread::k);
-    csnd::plugin<CabbageAraGetSourceSamplesArray>((csnd::Csound *)getCsound()->GetCsound(), "cabbageAraGetSourceSamples", "k[]", "iiii", csnd::thread::i);
-    csnd::plugin<CabbageAraGetSourceSamplesIArray>((csnd::Csound *)getCsound()->GetCsound(), "cabbageAraGetSourceSamples", "i[]", "iiii", csnd::thread::i);
-    csnd::plugin<CabbageAraGetStateJson>((csnd::Csound *)getCsound()->GetCsound(), "cabbageAraGetStateJson", "S", "ko", csnd::thread::k);
-    csnd::plugin<CabbageAraDump>((csnd::Csound *)getCsound()->GetCsound(), "cabbageAraDump", "", "", csnd::thread::i);
-    csnd::plugin<CabbageAraDump>((csnd::Csound *)getCsound()->GetCsound(), "cabbageAraDump", "", "k", csnd::thread::k);
-#endif
+    registerCabbageOpcodes(csound->GetCsound());
 }
 
 //========================================================================================

@@ -89,6 +89,24 @@ inline const CS_TYPE *cabbageFindStructType(CSOUND *csound, const char *name)
     return csoundGetTypeWithVarTypeName(pool, name);
 }
 
+// Single source for the trigger-struct member lists. Used both when
+// registering the types with Csound and when describing them in the
+// machine-readable opcode manifest that ships next to CabbageApp.
+inline const CSOUND_STRUCT_MEMBER *cabbageNumTrigMembers()
+{
+    static const CSOUND_STRUCT_MEMBER members[] = {{"val", "k"}, {"trig", "k"}};
+    return members;
+}
+
+inline const CSOUND_STRUCT_MEMBER *cabbageStrTrigMembers()
+{
+    static const CSOUND_STRUCT_MEMBER members[] = {{"val", "S"}, {"trig", "k"}};
+    return members;
+}
+
+inline constexpr int cabbageNumTrigMemberCount = 2;
+inline constexpr int cabbageStrTrigMemberCount = 2;
+
 // Registers both Cabbage trigger struct types on a Csound instance. Must be
 // called before orchestra compilation (Engine::addOpcodes() does this, which
 // runs before Compile()). The legacy multi-output opcodes are unaffected
@@ -102,16 +120,15 @@ inline CabbageTrigStructStatus registerCabbageTrigStructs(CSOUND *csound)
         return status;
     status.apiPresent = true;
 
-    static const CSOUND_STRUCT_MEMBER numMembers[] = {{"val", "k"}, {"trig", "k"}};
-    static const CSOUND_STRUCT_MEMBER strMembers[] = {{"val", "S"}, {"trig", "k"}};
-
-    const CS_TYPE *numType = csound->RegisterStruct(csound, "CabbageNumTrig", numMembers, 2);
+    const CS_TYPE *numType = csound->RegisterStruct(csound, "CabbageNumTrig", cabbageNumTrigMembers(),
+                                                    cabbageNumTrigMemberCount);
     if (numType == nullptr)
         numType = cabbageFindStructType(csound, "CabbageNumTrig"); // already registered?
     status.numType = numType;
     status.numOk = (numType != nullptr);
 
-    const CS_TYPE *strType = csound->RegisterStruct(csound, "CabbageStrTrig", strMembers, 2);
+    const CS_TYPE *strType = csound->RegisterStruct(csound, "CabbageStrTrig", cabbageStrTrigMembers(),
+                                                    cabbageStrTrigMemberCount);
     if (strType == nullptr)
         strType = cabbageFindStructType(csound, "CabbageStrTrig"); // already registered?
     status.strType = strType;

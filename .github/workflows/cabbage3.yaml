@@ -143,7 +143,8 @@ jobs:
             CabbagePluginSynthAUv2/CabbagePluginSynthAUv2_assets/Release/CabbagePluginSynthAUv2.component \
             CabbagePluginEffectAUv2/CabbagePluginEffectAUv2_assets/Release/CabbagePluginEffectAUv2.component \
             CabbagePluginMidiFxAUv2/CabbagePluginMidiFxAUv2_assets/Release/CabbagePluginMidiFxAUv2.component \
-            CabbageApp/Release/CabbageApp
+            CabbageApp/Release/CabbageApp \
+            CabbageApp/Release/opcodes.json
 
 
       - name: Upload macOS app artifact
@@ -260,7 +261,8 @@ jobs:
             CabbagePluginSynth/CabbagePluginSynth_assets/CabbagePluginSynth.clap \
             CabbagePluginEffectARA/CabbagePluginEffectARA_assets/CabbagePluginEffectARA.vst3 \
             CabbagePluginSynthARA/CabbagePluginSynthARA_assets/CabbagePluginSynthARA.vst3 \
-            CabbageApp/CabbageApp
+            CabbageApp/CabbageApp \
+            CabbageApp/opcodes.json
 
       - name: Upload Linux artifact
         uses: actions/upload-artifact@v6
@@ -384,7 +386,8 @@ jobs:
             "CabbagePluginSynth/CabbagePluginSynth_assets/CLAP/Release/CabbagePluginSynth.clap",
             "CabbagePluginEffectARA/CabbagePluginEffectARA_assets/VST3/Release/CabbagePluginEffectARA.vst3",
             "CabbagePluginSynthARA/CabbagePluginSynthARA_assets/VST3/Release/CabbagePluginSynthARA.vst3",
-            "CabbageApp/Release/CabbageApp.exe"
+            "CabbageApp/Release/CabbageApp.exe",
+            "CabbageApp/Release/opcodes.json"
           ) -DestinationPath CabbageBundle.zip
 
       - name: Upload Windows app artifact
@@ -570,7 +573,8 @@ jobs:
             "CabbagePluginSynth/CabbagePluginSynth_assets/CLAP/Release/CabbagePluginSynth.clap",
             "CabbagePluginEffectARA/CabbagePluginEffectARA_assets/VST3/Release/CabbagePluginEffectARA.vst3",
             "CabbagePluginSynthARA/CabbagePluginSynthARA_assets/VST3/Release/CabbagePluginSynthARA.vst3",
-            "CabbageApp/Release/CabbageApp.exe"
+            "CabbageApp/Release/CabbageApp.exe",
+            "CabbageApp/Release/opcodes.json"
           ) -DestinationPath CabbageBundle.zip
 
       - name: Upload Windows app artifact
