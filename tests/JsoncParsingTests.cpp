@@ -37,24 +37,22 @@ std::string writeTempCsd(const std::string &contents)
 }
 } // namespace
 
-TEST_CASE("extractPropsFromJS accepts comments inside the props object", "[JSONC]")
+TEST_CASE("extractPropsFromJS accepts comments inside initialProps", "[JSONC]")
 {
     const std::string js = R"JS(
-// Comments outside the props object are irrelevant.
+// Comments outside initialProps are irrelevant.
 export class CommentedWidget {
-    constructor() {
-        this.props = {
-            // A line comment before a property.
-            "type": "customWidget",
-            "bounds": { "top": 0, "left": 0, "width": 100, "height": 30 },
-            "channels": [{
-                "id": "customWidget",
-                /* A block comment between properties. */
-                "event": "valueChanged",
-                "range": { "min": 0, "max": 1, "value": 0 }
-            }]
-        };
-    }
+    static initialProps = {
+        // A line comment before a property.
+        "type": "customWidget",
+        "bounds": { "top": 0, "left": 0, "width": 100, "height": 30 },
+        "channels": [{
+            "id": "customWidget",
+            /* A block comment between properties. */
+            "event": "valueChanged",
+            "range": { "min": 0, "max": 1, "value": 0 }
+        }]
+    };
 }
 )JS";
 
@@ -71,15 +69,13 @@ TEST_CASE("extractPropsFromJS ignores braces in comments and strings", "[JSONC]"
 {
     const std::string js = R"JS(
 export class BracesWidget {
-    constructor() {
-        this.props = {
-            "type": "customWidget",
-            // This comment has a closing brace: } and an opening brace: {
-            "label": { "text": "a } brace inside a string" },
-            /* Block comment with both: { } */
-            "style": { "opacity": 1 }
-        };
-    }
+    static initialProps = {
+        "type": "customWidget",
+        // This comment has a closing brace: } and an opening brace: {
+        "label": { "text": "a } brace inside a string" },
+        /* Block comment with both: { } */
+        "style": { "opacity": 1 }
+    };
 }
 )JS";
 
@@ -91,16 +87,14 @@ export class BracesWidget {
     REQUIRE(j["style"]["opacity"] == 1);
 }
 
-TEST_CASE("extractPropsFromJS still rejects malformed props", "[JSONC]")
+TEST_CASE("extractPropsFromJS still rejects malformed initialProps", "[JSONC]")
 {
     const std::string js = R"JS(
 export class BrokenWidget {
-    constructor() {
-        this.props = {
-            "type": "customWidget",
-            "channels": [
-        };
-    }
+    static initialProps = {
+        "type": "customWidget",
+        "channels": [
+    };
 }
 )JS";
 
@@ -307,6 +301,42 @@ TEST_CASE("widget descriptor defaults preserve explicit values", "[JSONC]")
 }
 
 #ifdef TEST_VSCABBAGE_DIR
+TEST_CASE("all shipped built-in initialProps parse as JSONC", "[JSONC]")
+{
+    const std::filesystem::path widgetsDir =
+        std::filesystem::path(TEST_VSCABBAGE_DIR) / "cabbage" / "widgets";
+
+    REQUIRE(std::filesystem::exists(widgetsDir));
+
+    for (const auto &entry : std::filesystem::directory_iterator(widgetsDir))
+    {
+        if (!entry.is_regular_file() || entry.path().extension() != ".js")
+        {
+            continue;
+        }
+
+        const std::string fileName = entry.path().filename().string();
+        if (fileName == "CustomWidgetTemplate.js")
+        {
+            continue;
+        }
+
+        std::ifstream file(entry.path(), std::ios::binary);
+        REQUIRE(file);
+        const std::string js((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+
+        const auto extracted = cabbage::File::extractPropsFromJS(js);
+        INFO("widget file: " << fileName);
+        REQUIRE(extracted.is_object());
+
+        const std::string widgetType = entry.path().stem().string();
+        const auto descriptor = cabbage::WidgetDescriptors::applyDefaultWidgetProps(extracted, widgetType);
+        REQUIRE(descriptor["type"] == widgetType);
+        REQUIRE((descriptor["bounds"].is_object() || descriptor["size"].is_object()));
+        REQUIRE(descriptor["channels"].is_array());
+    }
+}
+
 TEST_CASE("the shipped CustomWidgetTemplate descriptor parses", "[JSONC]")
 {
     const std::string path = std::string(TEST_VSCABBAGE_DIR) + "/cabbage/widgets/CustomWidgetTemplate.js";
