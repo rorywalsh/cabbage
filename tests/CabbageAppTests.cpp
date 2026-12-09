@@ -3,6 +3,8 @@
 #include <nlohmann/json.hpp>
 #include "../src/CabbageAudioApp/CabbageAudioApp.h"
 #include "../src/CabbageAudioApp/CabbageAudioRecorder.h"
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <chrono>
 #include <thread>
@@ -248,6 +250,73 @@ TEST_CASE("Test stdin/stdout pipe communication", "[CabbageApp]")
     // Verify the app is still functional
     REQUIRE(app != nullptr);
     std::cout << "\n==================== END TEST: stdin/stdout pipe communication ====================\n";
+}
+
+//==============================================================================
+// TEST: a 4-channel instrument must not write past a 2-channel host buffer
+//==============================================================================
+TEST_CASE("Multichannel processor clamps to the host channel count", "[CabbageApp]")
+{
+    ensureValidSettingsFileExists();
+
+    const char* args[] = {"CabbageApp"};
+    auto app = std::make_unique<CabbageAudioApp>(1, const_cast<char**>(args));
+    REQUIRE(app != nullptr);
+
+    constexpr int hostChannels = 2;
+    constexpr int nBufferFrames = 512;
+
+    float** inputs = new float*[hostChannels];
+    float** outputs = new float*[hostChannels];
+    for (int ch = 0; ch < hostChannels; ++ch)
+    {
+        inputs[ch] = new float[nBufferFrames];
+        outputs[ch] = new float[nBufferFrames];
+        for (int i = 0; i < nBufferFrames; ++i)
+            inputs[ch][i] = 0.1f;
+        std::fill(outputs[ch], outputs[ch] + nBufferFrames, 0.0f);
+    }
+
+    std::filesystem::path tempPath =
+        std::filesystem::temp_directory_path() /
+        ("test_quadPassThrough_" + std::to_string(std::time(nullptr)) + ".csd");
+    {
+        std::ofstream tempFile(tempPath);
+        tempFile << TestCsdFiles::quadPassThrough;
+    }
+
+    app->setCsoundFile(tempPath.string());
+    REQUIRE_NOTHROW(app->initialiseCabbage());
+    requireWidgetsResolved(app.get());
+
+    REQUIRE(app->processor != nullptr);
+
+    // The CSD is 4-in/4-out, but this host only supplies two channels. The
+    // processor must keep running without indexing outputs[2] or outputs[3].
+    for (int block = 0; block < 10; ++block)
+    {
+        REQUIRE_NOTHROW(app->processor->processWithChannelCounts(
+            inputs, hostChannels, outputs, hostChannels, nBufferFrames));
+    }
+
+    for (int ch = 0; ch < hostChannels; ++ch)
+    {
+        for (int i = 0; i < nBufferFrames; ++i)
+            REQUIRE(std::isfinite(outputs[ch][i]));
+    }
+
+    app->addMessageToQueue(CabbageAudioApp::CommandType::StopAudio);
+    app->onIdle();
+
+    for (int ch = 0; ch < hostChannels; ++ch)
+    {
+        delete[] inputs[ch];
+        delete[] outputs[ch];
+    }
+    delete[] inputs;
+    delete[] outputs;
+
+    std::filesystem::remove(tempPath);
 }
 
 //==============================================================================

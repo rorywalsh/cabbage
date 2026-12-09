@@ -722,8 +722,43 @@ void CabbageProcessor::addParametersForWidget(nlohmann::json &w)
 //========================================================================================
 void CabbageProcessor::process(float **inputs, float **outputs, std::size_t blockSize)
 {
+    // Legacy path used by the standalone app and tests. actualNum* are set by
+    // setActualChannelCounts() when the hardware provides fewer channels than
+    // the instrument; otherwise fall back to the instrument's own counts.
+    const int hwInputs  = actualNumInputs  > 0 ? actualNumInputs  : totalNumInputs;
+    const int hwOutputs = actualNumOutputs > 0 ? actualNumOutputs : totalNumOutputs;
+    processImpl(inputs, hwInputs, outputs, hwOutputs, blockSize);
+}
+
+void CabbageProcessor::processWithChannelCounts(float **inputs, uint32_t numInputs,
+                                                float **outputs, uint32_t numOutputs,
+                                                std::size_t blockSize)
+{
+    // Host path: use exactly the buffers the host supplied. This may be fewer
+    // channels than the CSD declares (for example a stereo-only host loading a
+    // 4-channel instrument), and it may be multiple ports flattened by Lattice.
+    processImpl(inputs, static_cast<int>(numInputs), outputs,
+                static_cast<int>(numOutputs), blockSize);
+}
+
+void CabbageProcessor::processImpl(float **inputs, int numInputs, float **outputs,
+                                   int numOutputs, std::size_t blockSize)
+{
     if (!processingEnabled.load(std::memory_order_relaxed))
         return;
+
+    // A host may only call process() from one audio thread, but the standalone
+    // harness and a live audio device can overlap. `csndIndex`, `pos` and the
+    // Csound interleaved buffers are single-threaded state, so reject a
+    // concurrent call instead of corrupting the heap.
+    if (processInProgress.exchange(true, std::memory_order_acquire))
+        return;
+
+    struct ProcessGuard
+    {
+        std::atomic<bool> &flag;
+        ~ProcessGuard() { flag.store(false, std::memory_order_release); }
+    } processGuard{processInProgress};
 
     // Try to acquire a shared lock without blocking. If prepareToPlay() holds the
     // exclusive lock (rebuilding Csound due to an SR change) we must not touch any
@@ -732,9 +767,12 @@ void CabbageProcessor::process(float **inputs, float **outputs, std::size_t bloc
     if (!lock.owns_lock())
         return;
 
+    const int hwInputs = std::max(0, numInputs);
+    const int hwOutputs = std::max(0, numOutputs);
+
     // Get transport info from host and update Csound channels
     auto transport = getTransportInfo();
-    
+
     // Update transport-related control channels
     cabbage.setControlChannel("HOST_BPM", transport.tempo);
     cabbage.setControlChannel("HOST_IS_PLAYING", transport.isPlaying ? 1.0f : 0.0f);
@@ -744,34 +782,34 @@ void CabbageProcessor::process(float **inputs, float **outputs, std::size_t bloc
     cabbage.setControlChannel("HOST_TIME_SIG_NUM", static_cast<float>(transport.timeSigNum));
     cabbage.setControlChannel("HOST_TIME_SIG_DENOM", static_cast<float>(transport.timeSigDenom));
     cabbage.setControlChannel("HOST_PPQ_POS", transport.barStart);
-    
+
     // only process audio if Csound has compiled successfully.
     if (cabbage.csdCompiledWithoutError())
     {
         // totalNumInputs/totalNumOutputs are the instrument's channel counts:
         // they size the Csound spin/spout buffers and set the interleave
-        // stride, so they must not be clamped. actualNumInputs/actualNumOutputs
-        // are the hardware channel counts (set by setActualChannelCounts in the
-        // standalone app); when the hardware provides fewer inputs than the
-        // instrument, the missing slots are filled per "monoToStereo" instead of
-        // leaving uninitialised spin-buffer slots (noise).
-        const int hwInputs  = actualNumInputs  > 0 ? actualNumInputs  : totalNumInputs;
-        const int hwOutputs = actualNumOutputs > 0 ? actualNumOutputs : totalNumOutputs;
-        // Missing input channels are either filled by repeating the last
-        // available hardware channel (mono → stereo) or left silent, depending
-        // on the instrument's "monoToStereo" property.
+        // stride, so they must not be clamped. hwInputs/hwOutputs are the
+        // channels the host actually supplied; missing input channels are
+        // filled according to the instrument's "monoToStereo" property.
         auto readInput = [&](int channel, int sample) -> float
         {
-            if (channel < hwInputs)
+            if (channel < hwInputs && inputs && inputs[channel])
                 return inputs[channel][sample];
-            if (hwInputs > 0 && !zeroExtraInputChannels)
+            if (hwInputs > 0 && !zeroExtraInputChannels && inputs && inputs[hwInputs - 1])
                 return inputs[hwInputs - 1][sample];
             return 0.0f;
         };
 
-        for (int i = 0; i < static_cast<int>(blockSize); i++, ++csndIndex)
+        auto writeOutput = [&](int channel, int sample, float value)
         {
-            if (csndIndex >= cabbage.getKsmps())
+            if (channel < hwOutputs && outputs && outputs[channel])
+                outputs[channel][sample] = value;
+        };
+
+        const int ksmps = std::max(1, cabbage.getKsmps());
+        for (int i = 0; i < static_cast<int>(blockSize); ++i)
+        {
+            if (csndIndex >= ksmps)
             {
                 // Record the block-relative position of this k-cycle so outgoing
                 // MIDI can be timestamped with a within-block sample offset.
@@ -792,8 +830,7 @@ void CabbageProcessor::process(float **inputs, float **outputs, std::size_t bloc
                 {
                     pos = csndIndex * totalNumOutputs;
                     cabbage.setSpIn(channel + pos, readInput(channel, i));
-                    if (channel < hwOutputs)
-                        outputs[channel][i] = cabbage.getSpOut(channel + pos);
+                    writeOutput(channel, i, cabbage.getSpOut(channel + pos));
                 }
             }
             else
@@ -810,10 +847,10 @@ void CabbageProcessor::process(float **inputs, float **outputs, std::size_t bloc
                 {
                     pos = csndIndex * totalNumOutputs; // Position in interleaved array
                     // Fill output buffer from Csound's processed output
-                    if (outputChannel < hwOutputs)
-                        outputs[outputChannel][i] = cabbage.getSpOut(outputChannel + pos);
+                    writeOutput(outputChannel, i, cabbage.getSpOut(outputChannel + pos));
                 }
             }
+            ++csndIndex;
         }
 
         // Flush channel cache once per audio block (not per sample!)
@@ -825,10 +862,10 @@ void CabbageProcessor::process(float **inputs, float **outputs, std::size_t bloc
         //        cabbage.displayAndClearCompileErrors();
 
         // zero outputs so we don't get unwanted signal when csound fails
-        const int hwOutputs = actualNumOutputs > 0 ? actualNumOutputs : totalNumOutputs;
         for (int i = 0; i < static_cast<int>(blockSize); i++)
             for (int channel = 0; channel < hwOutputs; channel++)
-                outputs[channel][i] = 0;
+                if (outputs && outputs[channel])
+                    outputs[channel][i] = 0;
     }
 }
 
