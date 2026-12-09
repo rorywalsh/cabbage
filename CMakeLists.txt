@@ -3,10 +3,26 @@ cmake_minimum_required(VERSION 3.25)
 cmake_policy(SET CMP0091 NEW)
 cmake_policy(SET CMP0149 NEW)
 
-# Set the version of the Cabbage project. Can be overridden from the command
-# line (e.g. -DCABBAGE_VERSION=3.1.0) by release builds.
+# Backend build identity. CabbageApp is versioned and released independently of
+# the vscabbage extension, so the manifest records the exact backend build
+# rather than pretending the two version numbers are the same.
+execute_process(
+    COMMAND git rev-parse --short HEAD
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    OUTPUT_VARIABLE CABBAGE_GIT_COMMIT
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+)
+if(NOT CABBAGE_GIT_COMMIT)
+    set(CABBAGE_GIT_COMMIT "unknown")
+endif()
+string(TIMESTAMP CABBAGE_BUILD_DATE "%Y-%m-%dT%H:%M:%SZ" UTC)
+
+# Version of the Cabbage backend. Development builds get a unique identifier
+# so repeated pushes to develop do not all claim to be the same release.
+# Release builds override this, e.g. -DCABBAGE_VERSION=3.1.0.
 if(NOT DEFINED CABBAGE_VERSION)
-    set(CABBAGE_VERSION 0.0.100)
+    set(CABBAGE_VERSION "0.0.100-dev+${CABBAGE_GIT_COMMIT}")
 endif()
 # Build options
 option(CABBAGE_ENABLE_TESTS "Build tests in addition to main app" OFF)
@@ -159,6 +175,7 @@ if(NOT DEFINED CABBAGE_BUILD_TARGET)
                 ${_PLATFORM_ARGS}
                 -DCABBAGE_BUILD_TARGET=${target}
                 -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
+                -DCABBAGE_VERSION=${CABBAGE_VERSION}
                 -DFETCHCONTENT_BASE_DIR=${FETCHCONTENT_BASE_DIR}
                 -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
                 -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
@@ -274,6 +291,8 @@ set(PROJECT_NAME ${CABBAGE_BUILD_TARGET})
 set(CLAP_WRAPPER_OUTPUT_NAME ${PROJECT_NAME})
 add_compile_definitions(${CABBAGE_BUILD_TARGET})
 add_compile_definitions(CABBAGE_VERSION="${CABBAGE_VERSION}")
+add_compile_definitions(CABBAGE_GIT_COMMIT="${CABBAGE_GIT_COMMIT}")
+add_compile_definitions(CABBAGE_BUILD_DATE="${CABBAGE_BUILD_DATE}")
 
 # ----------------------------
 # Define opcode-related source files
