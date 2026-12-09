@@ -213,6 +213,16 @@ std::string buildCabbageOpcodeManifestJson()
 #else
     manifest["version"] = "unknown";
 #endif
+#ifdef CABBAGE_GIT_COMMIT
+    manifest["gitCommit"] = CABBAGE_GIT_COMMIT;
+#else
+    manifest["gitCommit"] = "unknown";
+#endif
+#ifdef CABBAGE_BUILD_DATE
+    manifest["buildDate"] = CABBAGE_BUILD_DATE;
+#else
+    manifest["buildDate"] = "unknown";
+#endif
     manifest["opcodes"] = nlohmann::json::array();
     manifest["structs"] = nlohmann::json::array();
 

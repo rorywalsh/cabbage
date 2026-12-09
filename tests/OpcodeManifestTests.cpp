@@ -32,6 +32,8 @@ TEST_CASE("Opcode manifest reflects the registered Cabbage opcodes", "[opcodes]"
 
     REQUIRE(manifest["schemaVersion"] == 1);
     REQUIRE(manifest["version"].is_string());
+    REQUIRE(manifest["gitCommit"].is_string());
+    REQUIRE(manifest["buildDate"].is_string());
     REQUIRE(manifest["opcodes"].is_array());
     REQUIRE_FALSE(manifest["opcodes"].empty());
 

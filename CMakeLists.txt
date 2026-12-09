@@ -8,6 +8,21 @@ cmake_policy(SET CMP0149 NEW)
 if(NOT DEFINED CABBAGE_VERSION)
     set(CABBAGE_VERSION 0.0.100)
 endif()
+
+# Backend build identity. CabbageApp is versioned and released independently of
+# the vscabbage extension, so the manifest records the exact backend build
+# rather than pretending the two version numbers are the same.
+execute_process(
+    COMMAND git rev-parse --short HEAD
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    OUTPUT_VARIABLE CABBAGE_GIT_COMMIT
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+)
+if(NOT CABBAGE_GIT_COMMIT)
+    set(CABBAGE_GIT_COMMIT "unknown")
+endif()
+string(TIMESTAMP CABBAGE_BUILD_DATE "%Y-%m-%dT%H:%M:%SZ" UTC)
 # Build options
 option(CABBAGE_ENABLE_TESTS "Build tests in addition to main app" OFF)
 option(USER_LIB "Output AU plugins directly to ~/Library/Audio/Plug-Ins/Components without Debug subdirectory" OFF)
@@ -274,6 +289,8 @@ set(PROJECT_NAME ${CABBAGE_BUILD_TARGET})
 set(CLAP_WRAPPER_OUTPUT_NAME ${PROJECT_NAME})
 add_compile_definitions(${CABBAGE_BUILD_TARGET})
 add_compile_definitions(CABBAGE_VERSION="${CABBAGE_VERSION}")
+add_compile_definitions(CABBAGE_GIT_COMMIT="${CABBAGE_GIT_COMMIT}")
+add_compile_definitions(CABBAGE_BUILD_DATE="${CABBAGE_BUILD_DATE}")
 
 # ----------------------------
 # Define opcode-related source files
