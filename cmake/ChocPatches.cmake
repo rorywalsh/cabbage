@@ -40,7 +40,41 @@ function(apply_choc_patches)
                 message(STATUS "  - choc_ObjectiveCHelpers.h patch already applied or not needed")
             endif()
         endif()
-        
+
+        # Reload WKWebView content after its WebContent process is reclaimed.
+        set(WEBVIEW_FILE ${CHOC_SOURCE_DIR}/choc/gui/choc_WebView.h)
+        set(WEBVIEW_PATCH ${PATCH_DIR}/choc_webview_terminate_reload.patch)
+
+        if(EXISTS ${WEBVIEW_FILE} AND EXISTS ${WEBVIEW_PATCH})
+            execute_process(
+                COMMAND patch -p1 -N --dry-run
+                INPUT_FILE ${WEBVIEW_PATCH}
+                WORKING_DIRECTORY ${CHOC_SOURCE_DIR}
+                RESULT_VARIABLE WEBVIEW_PATCH_TEST_RESULT
+                OUTPUT_QUIET
+                ERROR_QUIET
+            )
+
+            if(WEBVIEW_PATCH_TEST_RESULT EQUAL 0)
+                execute_process(
+                    COMMAND patch -p1 -N
+                    INPUT_FILE ${WEBVIEW_PATCH}
+                    WORKING_DIRECTORY ${CHOC_SOURCE_DIR}
+                    RESULT_VARIABLE WEBVIEW_PATCH_RESULT
+                    OUTPUT_QUIET
+                    ERROR_QUIET
+                )
+
+                if(WEBVIEW_PATCH_RESULT EQUAL 0)
+                    message(STATUS "  - Applied choc WKWebView termination reload patch")
+                else()
+                    message(WARNING "  - Failed to apply choc WKWebView termination reload patch")
+                endif()
+            else()
+                message(STATUS "  - choc WKWebView termination patch already applied or not needed")
+            endif()
+        endif()
+
         message(STATUS "Choc patches applied successfully")
     else()
         message(WARNING "Choc source directory not found: ${CHOC_SOURCE_DIR}")

@@ -129,6 +129,38 @@ jobs:
       - name: List build directory
         run: ls -l build
 
+      - name: Run clap-validator on the CLAP plugin
+        timeout-minutes: 5
+        run: |
+          python3 tools/ci/run_clap_validator.py \
+            --plugin "build/CabbagePluginEffect/CabbagePluginEffect_assets/Release/CabbagePluginEffect.clap"
+
+      - name: Validate the VST3 plugin
+        timeout-minutes: 5
+        run: |
+          python3 tools/ci/run_pluginval.py \
+            --plugin "build/CabbagePluginEffect/CabbagePluginEffect_assets/Release/CabbagePluginEffect.vst3"
+
+      - name: Validate the AUv2 plugin
+        timeout-minutes: 5
+        run: |
+          python3 tools/ci/run_pluginval.py \
+            --plugin "build/CabbagePluginEffectAUv2/CabbagePluginEffectAUv2_assets/Release/CabbagePluginEffectAUv2.component"
+
+      - name: Validate the 2+2 CLAP layout
+        timeout-minutes: 5
+        run: |
+          python3 tools/ci/run_clap_validator.py \
+            --plugin "build/CabbagePluginEffect/CabbagePluginEffect_assets/Release/CabbagePluginEffect.clap" \
+            --csd "tests/plugin/CabbagePluginEffect-2plus2.csd"
+
+      - name: Validate the 2+2 VST3 layout
+        timeout-minutes: 5
+        run: |
+          python3 tools/ci/run_pluginval.py \
+            --plugin "build/CabbagePluginEffect/CabbagePluginEffect_assets/Release/CabbagePluginEffect.vst3" \
+            --csd "tests/plugin/CabbagePluginEffect-2plus2.csd"
+
       - name: Zip the macOS app bundle
         run: |
           cd build
@@ -250,6 +282,32 @@ jobs:
             -DBUILD_ALL_TARGETS=ON \
             -DCMAKE_C_COMPILER=$(which gcc) \
             -DCMAKE_CXX_COMPILER=$(which g++)
+
+      - name: Run clap-validator on the CLAP plugin
+        timeout-minutes: 5
+        run: |
+          python3 tools/ci/run_clap_validator.py \
+            --plugin "build/CabbagePluginEffect/CabbagePluginEffect_assets/CabbagePluginEffect.clap"
+
+      - name: Validate the VST3 plugin
+        timeout-minutes: 5
+        run: |
+          python3 tools/ci/run_pluginval.py \
+            --plugin "build/CabbagePluginEffect/CabbagePluginEffect_assets/CabbagePluginEffect.vst3"
+
+      - name: Validate the 2+2 CLAP layout
+        timeout-minutes: 5
+        run: |
+          python3 tools/ci/run_clap_validator.py \
+            --plugin "build/CabbagePluginEffect/CabbagePluginEffect_assets/CabbagePluginEffect.clap" \
+            --csd "tests/plugin/CabbagePluginEffect-2plus2.csd"
+
+      - name: Validate the 2+2 VST3 layout
+        timeout-minutes: 5
+        run: |
+          python3 tools/ci/run_pluginval.py \
+            --plugin "build/CabbagePluginEffect/CabbagePluginEffect_assets/CabbagePluginEffect.vst3" \
+            --csd "tests/plugin/CabbagePluginEffect-2plus2.csd"
 
       - name: Zip Linux artifacts
         run: |
@@ -374,6 +432,36 @@ jobs:
         shell: cmd
         run: |
           cmake -S . -B build -DBUILD_ALL_TARGETS=ON -DCMAKE_BUILD_TYPE=Release
+
+      - name: Run clap-validator on the CLAP plugin
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          python tools/ci/run_clap_validator.py `
+            --plugin "build/CabbagePluginEffect/CabbagePluginEffect_assets/CLAP/Release/CabbagePluginEffect.clap"
+
+      - name: Validate the VST3 plugin
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          python tools/ci/run_pluginval.py `
+            --plugin "build/CabbagePluginEffect/CabbagePluginEffect_assets/VST3/Release/CabbagePluginEffect.vst3"
+
+      - name: Validate the 2+2 CLAP layout
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          python tools/ci/run_clap_validator.py `
+            --plugin "build/CabbagePluginEffect/CabbagePluginEffect_assets/CLAP/Release/CabbagePluginEffect.clap" `
+            --csd "tests/plugin/CabbagePluginEffect-2plus2.csd"
+
+      - name: Validate the 2+2 VST3 layout
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          python tools/ci/run_pluginval.py `
+            --plugin "build/CabbagePluginEffect/CabbagePluginEffect_assets/VST3/Release/CabbagePluginEffect.vst3" `
+            --csd "tests/plugin/CabbagePluginEffect-2plus2.csd"
 
       - name: Zip the Windows app artifacts
         shell: pwsh
