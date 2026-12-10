@@ -81,7 +81,7 @@ set(FETCHCONTENT_UPDATES_DISCONNECTED_LATTICE ON)
 FetchContent_Declare(
     lattice
     GIT_REPOSITORY https://github.com/rorywalsh/lattice.git
-    GIT_TAG 885d2b41c86f83cb224a7fc4fa74d37dad8a5479
+    GIT_TAG ca1d3ac81b870edd4d208cb8bbab557f2a457ff8
 )
 
 FetchContent_Declare(

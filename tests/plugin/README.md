@@ -9,6 +9,10 @@ plugin binary (for example `CabbagePluginEffect.csd`) so the generic
 output buses (`ins: "2+2"`, `outs: "2+2"`). It exercises the multi-bus
 aggregation path separately from the single four-channel bus.
 
+`CabbagePluginEffect-multiconfig.csd` declares two named layouts, Quad (4|4)
+and Stereo (2|2). clap-validator's `layout-audio-ports-config` test selects
+each layout in turn, covering the multiple-`channelConfig` path.
+
 The CLAP validator is run by `tools/ci/run_clap_validator.py`. It downloads the
 official prebuilt `clap-validator` release and runs it against the built
 `.clap`; no validator source is built in CI. The validator is run on macOS,
