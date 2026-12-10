@@ -12,7 +12,7 @@ instead of stalling the whole binary.
 
 | File | Cases | Tag | What it needs |
 |---|---|---|---|
-| `CabbageAppTests.cpp` | 17 | `[CabbageApp]`, `[CabbageApp][TrigStructs]`, `[CabbageAudioApp::AudioConfig]`, `[CabbageAudioApp]` | Csound + a vscabbage checkout (widget sources) |
+| `CabbageAppTests.cpp` | 18 | `[CabbageApp]`, `[CabbageApp][TrigStructs]`, `[CabbageAudioApp::AudioConfig]`, `[CabbageAudioApp]` | Csound + a vscabbage checkout (widget sources) |
 | `JsoncParsingTests.cpp` | 9 | `[JSONC]` | Csound; one case also needs vscabbage |
 | `TestCsdFiles.h` | — | — | Embedded `.csd` fixtures (no files needed at runtime) |
 | `FileBrowseStub.cpp` | — | — | Stubs the native file dialog |
@@ -65,7 +65,7 @@ Windows ARM:
 
 ---
 
-## `CabbageAppTests.cpp` — 17 cases
+## `CabbageAppTests.cpp` — 18 cases
 
 ### 1. `Basic CabbageApp construction and functionality`
 Builds an app with `--file test.csd`. Sections cover: audio-device scanning does not throw;
@@ -161,6 +161,11 @@ Loads `quadPassThrough` (4-in/4-out) but supplies only two input and two output 
 Calls the count-aware process entry point repeatedly and verifies that the output stays
 finite. This is the regression test for the host/CSD channel-count mismatch that used to
 write past the end of the host's output array.
+
+### 18. `Multichannel processor preserves per-channel routing`
+Loads `quadPassThrough`, feeds a distinct constant into each of the four input channels,
+and checks that every output channel carries the matching input signal. This is the
+golden-routing check for the 4-in/4-out path.
 
 ---
 

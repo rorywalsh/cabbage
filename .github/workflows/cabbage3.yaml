@@ -154,6 +154,13 @@ jobs:
             --plugin "build/CabbagePluginEffect/CabbagePluginEffect_assets/Release/CabbagePluginEffect.clap" \
             --csd "tests/plugin/CabbagePluginEffect-2plus2.csd"
 
+      - name: Validate the multi-config CLAP layouts
+        timeout-minutes: 5
+        run: |
+          python3 tools/ci/run_clap_validator.py \
+            --plugin "build/CabbagePluginEffect/CabbagePluginEffect_assets/Release/CabbagePluginEffect.clap" \
+            --csd "tests/plugin/CabbagePluginEffect-multiconfig.csd"
+
       - name: Validate the 2+2 VST3 layout
         timeout-minutes: 5
         run: |
@@ -301,6 +308,13 @@ jobs:
           python3 tools/ci/run_clap_validator.py \
             --plugin "build/CabbagePluginEffect/CabbagePluginEffect_assets/CabbagePluginEffect.clap" \
             --csd "tests/plugin/CabbagePluginEffect-2plus2.csd"
+
+      - name: Validate the multi-config CLAP layouts
+        timeout-minutes: 5
+        run: |
+          python3 tools/ci/run_clap_validator.py \
+            --plugin "build/CabbagePluginEffect/CabbagePluginEffect_assets/CabbagePluginEffect.clap" \
+            --csd "tests/plugin/CabbagePluginEffect-multiconfig.csd"
 
       - name: Validate the 2+2 VST3 layout
         timeout-minutes: 5
@@ -454,6 +468,14 @@ jobs:
           python tools/ci/run_clap_validator.py `
             --plugin "build/CabbagePluginEffect/CabbagePluginEffect_assets/CLAP/Release/CabbagePluginEffect.clap" `
             --csd "tests/plugin/CabbagePluginEffect-2plus2.csd"
+
+      - name: Validate the multi-config CLAP layouts
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          python tools/ci/run_clap_validator.py `
+            --plugin "build/CabbagePluginEffect/CabbagePluginEffect_assets/CLAP/Release/CabbagePluginEffect.clap" `
+            --csd "tests/plugin/CabbagePluginEffect-multiconfig.csd"
 
       - name: Validate the 2+2 VST3 layout
         timeout-minutes: 5

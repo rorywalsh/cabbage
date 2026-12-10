@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_session.hpp>
 #include <nlohmann/json.hpp>
 #include "../src/CabbageAudioApp/CabbageAudioApp.h"
@@ -315,6 +316,65 @@ TEST_CASE("Multichannel processor clamps to the host channel count", "[CabbageAp
     }
     delete[] inputs;
     delete[] outputs;
+
+    std::filesystem::remove(tempPath);
+}
+
+//==============================================================================
+// TEST: verify that four-channel processing keeps each channel on its own path
+//==============================================================================
+TEST_CASE("Multichannel processor preserves per-channel routing", "[CabbageApp]")
+{
+    ensureValidSettingsFileExists();
+
+    constexpr int nChannels = 4;
+    constexpr int nBufferFrames = 512;
+
+    std::filesystem::path tempPath =
+        std::filesystem::temp_directory_path() /
+        ("test_quadRouting_" + std::to_string(std::time(nullptr)) + ".csd");
+    {
+        std::ofstream tempFile(tempPath);
+        tempFile << TestCsdFiles::quadPassThrough;
+    }
+
+    {
+        CabbageProcessor processor(tempPath.string());
+        processor.prepareToPlay(44100.0, nBufferFrames, nBufferFrames);
+        REQUIRE(processor.getCabbageEngine().csdCompiledWithoutError());
+
+        float** inputs = new float*[nChannels];
+        float** outputs = new float*[nChannels];
+        for (int ch = 0; ch < nChannels; ++ch)
+        {
+            inputs[ch] = new float[nBufferFrames];
+            outputs[ch] = new float[nBufferFrames];
+            const float value = 0.1f * static_cast<float>(ch + 1);
+            std::fill(inputs[ch], inputs[ch] + nBufferFrames, value);
+            std::fill(outputs[ch], outputs[ch] + nBufferFrames, 0.0f);
+        }
+
+        // Let Csound settle, then check the final block: each output channel
+        // must carry the matching input channel, not another channel's signal.
+        for (int block = 0; block < 4; ++block)
+            processor.processWithChannelCounts(inputs, nChannels,
+                                               outputs, nChannels, nBufferFrames);
+
+        for (int ch = 0; ch < nChannels; ++ch)
+        {
+            const float expected = 0.1f * static_cast<float>(ch + 1);
+            for (int i = 0; i < nBufferFrames; ++i)
+                REQUIRE(outputs[ch][i] == Catch::Approx(expected).margin(0.001f));
+        }
+
+        for (int ch = 0; ch < nChannels; ++ch)
+        {
+            delete[] inputs[ch];
+            delete[] outputs[ch];
+        }
+        delete[] inputs;
+        delete[] outputs;
+    }
 
     std::filesystem::remove(tempPath);
 }
