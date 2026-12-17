@@ -1549,6 +1549,20 @@ int CabbageAudioApp::audioCallback(void *outputBuffer, void *inputBuffer, unsign
 void CabbageAudioApp::addDevicesToSettings(const std::string &settingsPath)
 {
     nlohmann::json settingsJson;
+    const auto defaultSettings = nlohmann::json{
+        {"currentConfig",
+         {{"audio",
+           {{"driver", 0},
+            {"inputDevice", "Built-in Input"},
+            {"outputDevice", "Built-in Output"},
+            {"in1", 1},
+            {"in2", 2},
+            {"out1", 1},
+            {"out2", 2},
+            {"bufferSize", 512},
+            {"sr", 44100}}},
+          {"midi", {{"inputDevice", "no input"}, {"outputDevice", "no output"}, {"inChan", 0}, {"outChan", 0}}},
+          {"jsSourceDir", "add path to JS src directory"}}}};
 
     // Ensure the directory exists
     try
@@ -1581,8 +1595,8 @@ void CabbageAudioApp::addDevicesToSettings(const std::string &settingsPath)
             catch (nlohmann::json::exception &e)
             {
                 lattice::logDebug << "Error parsing existing JSON (file may be corrupted): " << e.what();
-                lattice::logDebug << "Starting with a fresh JSON object.";
-                settingsJson = nlohmann::json::object(); // Start fresh with empty JSON object
+                lattice::logDebug << "Starting with default settings.";
+                settingsJson = defaultSettings;
             }
         }
         else
@@ -1595,24 +1609,33 @@ void CabbageAudioApp::addDevicesToSettings(const std::string &settingsPath)
     {
         // File doesn't exist, create a new one with default structure
         lattice::logDebug << "Settings file not found. Creating new settings file: " << settingsPath;
-        settingsJson = {
-            {"currentConfig",
-             {{"audio",
-               {{"driver", 0},
-                {"inputDevice", "Built-in Input"},
-                {"outputDevice", "Built-in Output"},
-                {"in1", 1},
-                {"in2", 2},
-                {"out1", 1},
-                {"out2", 2},
-                {"bufferSize", 512},
-                {"sr", 44100}}},
-              {"midi", {{"inputDevice", "no input"}, {"outputDevice", "no output"}, {"inChan", 0}, {"outChan", 0}}},
-              {"jsSourceDir", "add path to JS src directory"}}}};
+        settingsJson = defaultSettings;
+    }
+
+    // If the existing file was partial (e.g. a previous failed write), fill in
+    // any missing top-level sections before serialising.
+    if (!settingsJson.contains("currentConfig") || !settingsJson["currentConfig"].is_object())
+    {
+        settingsJson["currentConfig"] = defaultSettings["currentConfig"];
     }
 
     try
     {
+        // Make sure the listing object exists even if the existing file was
+        // missing it or had a malformed value.
+        if (!settingsJson.contains("systemAudioMidiIOListing") ||
+            !settingsJson["systemAudioMidiIOListing"].is_object())
+        {
+            settingsJson["systemAudioMidiIOListing"] = nlohmann::json::object();
+        }
+        auto &listing = settingsJson["systemAudioMidiIOListing"];
+        for (const auto *section : {"audioInputDevices", "audioOutputDevices",
+                                    "midiInputDevices", "midiOutputDevices"})
+        {
+            if (!listing.contains(section) || !listing[section].is_object())
+                listing[section] = nlohmann::json::object();
+        }
+
         RtAudio::DeviceInfo info;
         int inputCnt = 0;
         int outputCnt = 0;
@@ -1631,7 +1654,7 @@ void CabbageAudioApp::addDevicesToSettings(const std::string &settingsPath)
                 j["numChannels"] = info.outputChannels;
                 j["sampleRates"] = info.sampleRates;
 
-                settingsJson["systemAudioMidiIOListing"]["audioOutputDevices"][outputDevice] = j;
+                listing["audioOutputDevices"][outputDevice] = j;
                 outputCnt++;
             }
 
@@ -1642,7 +1665,7 @@ void CabbageAudioApp::addDevicesToSettings(const std::string &settingsPath)
                 j["deviceId"] = info.ID;
                 j["numChannels"] = info.inputChannels;
 
-                settingsJson["systemAudioMidiIOListing"]["audioInputDevices"][inputDevice] = j;
+                listing["audioInputDevices"][inputDevice] = j;
                 inputCnt++;
             }
         }
@@ -1670,7 +1693,7 @@ void CabbageAudioApp::addDevicesToSettings(const std::string &settingsPath)
             {
                 nlohmann::json j;
                 j["deviceId"] = i;
-                settingsJson["systemAudioMidiIOListing"]["midiInputDevices"][tempMidiIn.getPortName(i)] = j;
+                listing["midiInputDevices"][tempMidiIn.getPortName(i)] = j;
             }
         }
         catch (RtMidiError &error)
@@ -1686,7 +1709,7 @@ void CabbageAudioApp::addDevicesToSettings(const std::string &settingsPath)
             {
                 nlohmann::json j;
                 j["deviceId"] = i;
-                settingsJson["systemAudioMidiIOListing"]["midiOutputDevices"][tempMidiOut.getPortName(i)] = j;
+                listing["midiOutputDevices"][tempMidiOut.getPortName(i)] = j;
             }
         }
         catch (RtMidiError &error)
@@ -1713,31 +1736,63 @@ void CabbageAudioApp::addDevicesToSettings(const std::string &settingsPath)
             }
             if (drivers.empty())
                 drivers = {"WASAPI", "DirectSound", "ASIO"};
-            settingsJson["systemAudioMidiIOListing"]["audioDrivers"] = drivers;
+            listing["audioDrivers"] = drivers;
         }
 #elif defined LATTICE_MACOS
-        settingsJson["systemAudioMidiIOListing"]["audioDrivers"] = nlohmann::json::array({"CoreAudio"});
+        listing["audioDrivers"] = nlohmann::json::array({"CoreAudio"});
 #else
-        settingsJson["systemAudioMidiIOListing"]["audioDrivers"] = {"Pulse", "Alsa", "Jack"};
+        listing["audioDrivers"] = {"Pulse", "Alsa", "Jack"};
 #endif
 
-        // Write updated JSON back to file
-        // Use nested scope to ensure file is closed via RAII even if exception occurs
+        // Serialize before touching the target file. replace is a last line of
+        // defence against invalid UTF-8 in a device name or MIDI port name:
+        // operator<< validates while streaming, so an exception mid-write
+        // would leave settings.json truncated.
+        const std::string serialized = settingsJson.dump(
+            4, ' ', false, nlohmann::json::error_handler_t::replace);
+
+        // Write to a temporary file and rename it over the target atomically,
+        // so a failed or interrupted write never destroys the existing file.
+        const std::filesystem::path targetPath(settingsPath);
+        std::filesystem::path tempPath = targetPath;
+        tempPath += ".tmp";
         {
-            std::ofstream outFile(settingsPath);
+            std::ofstream outFile(tempPath, std::ios::binary | std::ios::trunc);
             if (!outFile)
             {
-                lattice::logDebug << "Error: Could not open settings file for writing: " << settingsPath;
+                lattice::logDebug << "Error: Could not open temporary settings file for writing: "
+                                  << tempPath.string();
                 return;
             }
-            outFile << std::setw(4) << settingsJson;
+            outFile.write(serialized.data(), static_cast<std::streamsize>(serialized.size()));
             outFile.flush();
             if (!outFile.good())
             {
-                lattice::logDebug << "Error: Failed to write settings file: " << settingsPath;
+                outFile.close();
+                std::error_code removeError;
+                std::filesystem::remove(tempPath, removeError);
+                lattice::logDebug << "Error: Failed to write settings file: " << tempPath.string();
                 return;
             }
         } // File is automatically closed here via RAII
+
+        std::error_code renameError;
+        std::filesystem::rename(tempPath, targetPath, renameError);
+        if (renameError)
+        {
+            // Windows refuses to overwrite an existing file on rename.
+            std::error_code removeError;
+            std::filesystem::remove(targetPath, removeError);
+            renameError.clear();
+            std::filesystem::rename(tempPath, targetPath, renameError);
+            if (renameError)
+            {
+                std::filesystem::remove(tempPath, removeError);
+                lattice::logDebug << "Error: Failed to replace settings file: "
+                                  << renameError.message();
+                return;
+            }
+        }
 
         lattice::logDebug << "Devices successfully added to settings file.";
     }

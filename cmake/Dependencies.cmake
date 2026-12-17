@@ -60,6 +60,42 @@ if (CabbageApp STREQUAL "${CABBAGE_BUILD_TARGET}" OR CabbageTests STREQUAL "${CA
     # Make all dependencies available
     FetchContent_MakeAvailable(rtaudio rtmidi)
 
+    # RtAudio 6.0.1 converts CoreAudio device names with the system encoding
+    # unless UNICODE is defined. On non-English systems that yields invalid
+    # UTF-8 (e.g. MacRoman for "ø"), which makes JSON serialization fail and
+    # truncates settings.json. Patch the dependency to always use UTF-8.
+    if (APPLE)
+        set(RTAUDIO_SOURCE_FILE "${rtaudio_SOURCE_DIR}/RtAudio.cpp")
+        set(RTAUDIO_UTF8_PATCH "${CMAKE_SOURCE_DIR}/cmake/patches/rtaudio_utf8_device_names.patch")
+        if (EXISTS ${RTAUDIO_SOURCE_FILE} AND EXISTS ${RTAUDIO_UTF8_PATCH})
+            execute_process(
+                COMMAND patch -p1 -N --dry-run
+                INPUT_FILE ${RTAUDIO_UTF8_PATCH}
+                WORKING_DIRECTORY ${rtaudio_SOURCE_DIR}
+                RESULT_VARIABLE RTAUDIO_PATCH_TEST_RESULT
+                OUTPUT_QUIET
+                ERROR_QUIET
+            )
+            if (RTAUDIO_PATCH_TEST_RESULT EQUAL 0)
+                execute_process(
+                    COMMAND patch -p1 -N
+                    INPUT_FILE ${RTAUDIO_UTF8_PATCH}
+                    WORKING_DIRECTORY ${rtaudio_SOURCE_DIR}
+                    RESULT_VARIABLE RTAUDIO_PATCH_RESULT
+                    OUTPUT_QUIET
+                    ERROR_QUIET
+                )
+                if (RTAUDIO_PATCH_RESULT EQUAL 0)
+                    message(STATUS "  - Applied RtAudio UTF-8 device-name patch")
+                else()
+                    message(WARNING "  - Failed to apply RtAudio UTF-8 device-name patch")
+                endif()
+            else()
+                message(STATUS "  - RtAudio UTF-8 device-name patch already applied or not needed")
+            endif()
+        endif()
+    endif()
+
     if (WIN32)
         target_compile_options(rtmidi PRIVATE /std:c++20)
         target_compile_options(rtaudio PRIVATE /std:c++20)

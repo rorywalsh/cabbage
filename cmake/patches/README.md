@@ -31,8 +31,20 @@ Implements
 `webViewWebContentProcessDidTerminate:` so a WKWebView reloads its content
 after the WebContent process has been reclaimed.
 
+## RtAudio
+
+### `rtaudio_utf8_device_names.patch`
+
+**Upstream:** https://github.com/thestk/rtaudio (v6.0.1)
+
+Always decodes CoreAudio device names as UTF-8 instead of
+`CFStringGetSystemEncoding()`. On non-English macOS systems the system encoding
+produces legacy bytes (e.g. MacRoman for `ø`) that are invalid UTF-8, which
+causes JSON serialization to throw mid-write and truncates `settings.json`.
+
 ## How patching works
 
-`cmake/ClapWrapperPatches.cmake` and `cmake/ChocPatches.cmake` apply the patches
-after FetchContent has populated the dependency sources. Each patch is
+`cmake/Dependencies.cmake` applies the RtAudio patch after FetchContent has
+populated its source tree; `cmake/ClapWrapperPatches.cmake` and
+`cmake/ChocPatches.cmake` do the same for their dependencies. Each patch is
 dry-run first, so repeated configure runs are safe.
