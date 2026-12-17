@@ -1,0 +1,32 @@
+--- a/RtAudio.cpp
++++ b/RtAudio.cpp
+@@ -1208,11 +1208,10 @@
+ 
+   long length = CFStringGetLength(cfname);
+   char *mname = (char *)malloc(length * 3 + 1);
+-#if defined( UNICODE ) || defined( _UNICODE )
++  // Always convert CoreAudio names to UTF-8. CFStringGetSystemEncoding()
++  // produces legacy single-byte encodings (e.g. MacRoman) on non-English
++  // systems, which is not valid UTF-8 for the JSON settings writer.
+   CFStringGetCString(cfname, mname, length * 3 + 1, kCFStringEncodingUTF8);
+-#else
+-  CFStringGetCString(cfname, mname, length * 3 + 1, CFStringGetSystemEncoding());
+-#endif
+   info.name.append( (const char *)mname, strlen(mname) );
+   info.name.append( ": " );
+   CFRelease( cfname );
+@@ -1229,11 +1228,10 @@
+ 
+   length = CFStringGetLength(cfname);
+   char *name = (char *)malloc(length * 3 + 1);
+-#if defined( UNICODE ) || defined( _UNICODE )
++  // Always convert CoreAudio names to UTF-8. CFStringGetSystemEncoding()
++  // produces legacy single-byte encodings on non-English systems, which the
++  // JSON settings file cannot store.
+   CFStringGetCString(cfname, name, length * 3 + 1, kCFStringEncodingUTF8);
+-#else
+-  CFStringGetCString(cfname, name, length * 3 + 1, CFStringGetSystemEncoding());
+-#endif
+   info.name.append( (const char *)name, strlen(name) );
+   CFRelease( cfname );
+   free(name);
