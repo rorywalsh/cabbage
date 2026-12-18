@@ -708,8 +708,8 @@ std::pair<std::string, std::string> File::setupRootDirectory(const std::string &
     rootPath = cabbage::File::getParentDirectory(finalCsdPath);
     return {rootPath, ""};
 #else
-    // Pro mode: root path is parent of parent of CSD file
-    rootPath = cabbage::File::getParentDirectory(cabbage::File::getParentDirectory(finalCsdPath));
+    // Pro mode: resources live next to the CSD file, in the plugin folder
+    rootPath = cabbage::File::getParentDirectory(finalCsdPath);
 
     // Check if this binary already has an extracted temp directory cached
     std::string binaryName = lattice::File::getBinaryFileName();
