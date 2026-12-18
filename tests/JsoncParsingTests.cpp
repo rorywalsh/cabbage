@@ -332,7 +332,9 @@ TEST_CASE("all shipped built-in initialProps parse as JSONC", "[JSONC]")
         const std::string widgetType = entry.path().stem().string();
         const auto descriptor = cabbage::WidgetDescriptors::applyDefaultWidgetProps(extracted, widgetType);
         REQUIRE(descriptor["type"] == widgetType);
-        REQUIRE((descriptor["bounds"].is_object() || descriptor["size"].is_object()));
+        const bool hasBounds = descriptor.contains("bounds") && descriptor["bounds"].is_object();
+        const bool hasSize = descriptor.contains("size") && descriptor["size"].is_object();
+        REQUIRE((hasBounds || hasSize));
         REQUIRE(descriptor["channels"].is_array());
     }
 }
