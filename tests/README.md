@@ -13,7 +13,7 @@ instead of stalling the whole binary.
 | File | Cases | Tag | What it needs |
 |---|---|---|---|
 | `CabbageAppTests.cpp` | 18 | `[CabbageApp]`, `[CabbageApp][TrigStructs]`, `[CabbageAudioApp::AudioConfig]`, `[CabbageAudioApp]` | Csound + a vscabbage checkout (widget sources) |
-| `JsoncParsingTests.cpp` | 9 | `[JSONC]` | Csound; one case also needs vscabbage |
+| `JsoncParsingTests.cpp` | 10 | `[JSONC]` | Csound; two cases also need vscabbage |
 | `TestCsdFiles.h` | — | — | Embedded `.csd` fixtures (no files needed at runtime) |
 | `FileBrowseStub.cpp` | — | — | Stubs the native file dialog |
 
@@ -57,7 +57,7 @@ and `-A ARM64` on Windows ARM.
 `.github/workflows/cabbage3.yaml` runs the suite on macOS, Linux, Windows x64 and
 Windows ARM:
 
-1. Check out `cabbage` and a `vscabbage` clone (for widget sources).
+1. Check out `cabbage` and a `vscabbage` `main` clone (for widget sources).
 2. Configure `CABBAGE_BUILD_TARGET=CabbageTests` with `TEST_VSCABBAGE_DIR`; the configure
    step fails fast if `<dir>/cabbage/widgets` is missing.
 3. Build, then `ctest --output-on-failure --timeout 180` (15-minute job timeout).
@@ -169,12 +169,12 @@ golden-routing check for the 4-in/4-out path.
 
 ---
 
-## `JsoncParsingTests.cpp` — 9 cases
+## `JsoncParsingTests.cpp` — 10 cases
 
 JSON-with-comments support across three parsing paths: widget descriptors read from JS,
 the `<Cabbage>` section of a CSD, and widget routing for CSD loading.
 
-### 1. `extractPropsFromJS accepts comments inside the props object`
+### 1. `extractPropsFromJS accepts comments inside initialProps`
 Parses a widget descriptor containing line and block comments between properties and
 inside nested `channels`/`range`.
 
@@ -182,7 +182,7 @@ inside nested `channels`/`range`.
 The brace-counting extractor must ignore `{`/`}` inside comments and inside string values.
 
 ### 3. `extractPropsFromJS still rejects malformed props`
-An unbalanced/malformed `this.props` object returns JSON `null` rather than a partial parse.
+An unbalanced/malformed `static initialProps` object returns JSON `null` rather than a partial parse.
 
 ### 4. `parseCabbageSection accepts comments in the CSD JSON`
 A temp CSD with comments in `widgets` and `channelConfig` parses; asserts form size and
@@ -204,7 +204,12 @@ Checks that `WidgetDescriptors::applyDefaultWidgetProps()` supplies `type`, `zIn
 Explicit widget values (`visible`, `automatable`, partial `persistence`) survive injection;
 the descriptor `type` is always taken from the registered widget type.
 
-### 9. `the shipped CustomWidgetTemplate descriptor parses`
+### 9. `all shipped built-in initialProps parse as JSONC`
+When `TEST_VSCABBAGE_DIR` is defined, iterates the real built-in widget sources, extracts
+each `static initialProps` literal, applies the common defaults and asserts `type`, layout
+and channels. This catches any widget source that drifts outside the JSONC restriction.
+
+### 10. `the shipped CustomWidgetTemplate descriptor parses`
 When `TEST_VSCABBAGE_DIR` is defined, extracts the real
 `cabbage/widgets/CustomWidgetTemplate.js` and applies the backend defaults; if the file is
 unavailable, records an explicit `SUCCEED` (skip). Asserts `type == "customWidget"` and a
