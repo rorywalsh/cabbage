@@ -57,7 +57,7 @@ and `-A ARM64` on Windows ARM.
 `.github/workflows/cabbage3.yaml` runs the suite on macOS, Linux, Windows x64 and
 Windows ARM:
 
-1. Check out `cabbage` and a `vscabbage` clone (for widget sources).
+1. Check out `cabbage` and a `vscabbage` `main` clone (for widget sources).
 2. Configure `CABBAGE_BUILD_TARGET=CabbageTests` with `TEST_VSCABBAGE_DIR`; the configure
    step fails fast if `<dir>/cabbage/widgets` is missing.
 3. Build, then `ctest --output-on-failure --timeout 180` (15-minute job timeout).
