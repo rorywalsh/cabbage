@@ -27,9 +27,37 @@
 
 #include <choc/text/choc_StringUtilities.h>
 #include <algorithm>
+#include <filesystem>
 
 namespace cabbage
 {
+
+namespace
+{
+// Csound's file-based csoundCompile() adds the CSD directory to its default
+// search paths. Encrypted CSDs are compiled from a decrypted string with
+// CompileCSD(), which skips that step, so add the directory explicitly to
+// keep relative #include and resource paths working.
+void appendCsdDirectoryToSearchPaths(Csound& csound, const std::string& csdFile)
+{
+    std::error_code error;
+    const auto absoluteCsd = std::filesystem::absolute(csdFile, error);
+    const auto csdDirectory = (error ? std::filesystem::path(csdFile) : absoluteCsd).parent_path();
+    if (csdDirectory.empty())
+        return;
+
+    const std::string quotedDirectory = "\"" + csdDirectory.string() + "\"";
+    for (const char* variable : {"SADIR", "SSDIR", "INCDIR", "MFDIR"})
+    {
+        const std::string option = std::string("--env:") + variable + "+=" + quotedDirectory;
+        if (csound.SetOption(option.c_str()) != CSOUND_SUCCESS)
+        {
+            lattice::logDebug << "setupCsound: failed to add " << csdDirectory.string()
+                              << " to Csound " << variable << " search path";
+        }
+    }
+}
+}
 
 Engine::Engine(CabbageProcessor &p)
     : processor(p)
@@ -182,6 +210,7 @@ bool Engine::setupCsound()
         {
             try {
                 std::string decryptedCsd = Decrypt::getCsdText(csdFile);
+                appendCsdDirectoryToSearchPaths(*csound, csdFile);
                 csCompileResult = csound->CompileCSD(decryptedCsd.c_str(), 1);
             }
             catch (const std::exception& e) {
