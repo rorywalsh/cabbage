@@ -1,0 +1,82 @@
+--- a/src/wrapasauv2.cpp
++++ b/src/wrapasauv2.cpp
+@@ -2248,10 +2248,22 @@
+     // keeps the ones that follow out while the plugin is torn down and stood
+     // back up. The AU stays initialized throughout, so those renders still
+     // reach Render(), which zeroes the output (see the else branch there).
+-    bool wasInitialized;
++    bool wasInitialized = false;
+     {
+-      ClapWrapper::detail::shared::SpinLockGuard processGuard(_processLock);
+-      wasInitialized = _initialized.exchange(false);
++      // try_lock: this runs with _mainThreadMutex held. A render holding
++      // _processLock can call into host parameter listeners, and those may
++      // call AudioUnitGetParameter, which needs _mainThreadMutex. Waiting
++      // here would deadlock. Leave the request pending for the next tick.
++      std::unique_lock<ClapWrapper::detail::shared::SpinLock> processGuard(_processLock,
++                                                                          std::try_to_lock);
++      if (!processGuard.owns_lock())
++      {
++        _requestRestart.store(true);
++      }
++      else
++      {
++        wasInitialized = _initialized.exchange(false);
++      }
+     }
+ 
+     if (wasInitialized)
+@@ -2338,26 +2350,34 @@
+     // [audio-thread]; the lock is what makes the idle thread stand in for it.
+     // It also keeps the single producer _queueToUI expects, since the output
+     // events this flush pulls out go down the same path a render's would.
+-    ClapWrapper::detail::shared::SpinLockGuard processGuard(_processLock);
+-
+-    // Cleared before the work, not after: a request that arrives while the
+-    // plugin is inside flush() is about events this flush cannot have seen, and
+-    // has to survive into the next tick.
+-    _requestedFlush = false;
+-
+-    if (_initialized && _processAdapter)
+-    {
+-      auto guarantee_audiothread = _plugin->AlwaysAudioThread();
+-      _processAdapter->flush();
+-    }
+-    else
++    //
++    // try_lock: onIdle() holds _mainThreadMutex. A render holding _processLock
++    // can call into host parameter listeners, and those may call
++    // AudioUnitGetParameter, which needs _mainThreadMutex. Waiting here would
++    // deadlock; skip this tick and leave the flush pending.
++    std::unique_lock<ClapWrapper::detail::shared::SpinLock> processGuard(_processLock,
++                                                                        std::try_to_lock);
++    if (processGuard.owns_lock())
+     {
+-      // Deactivated: the real adapter does not exist, and flush() is
+-      // [main-thread] here. This is also the path that carries the host's
+-      // parameter sets on an uninitialized unit -- SetParameter queues them on
+-      // the flush adapter -- so it is a real delivery, not a courtesy call.
+-      auto guarantee_mainthread = _plugin->AlwaysMainThread();
+-      flushParameters();
++      // Cleared before the work, not after: a request that arrives while the
++      // plugin is inside flush() is about events this flush cannot have seen, and
++      // has to survive into the next tick.
++      _requestedFlush = false;
++
++      if (_initialized && _processAdapter)
++      {
++        auto guarantee_audiothread = _plugin->AlwaysAudioThread();
++        _processAdapter->flush();
++      }
++      else
++      {
++        // Deactivated: the real adapter does not exist, and flush() is
++        // [main-thread] here. This is also the path that carries the host's
++        // parameter sets on an uninitialized unit -- SetParameter queues them on
++        // the flush adapter -- so it is a real delivery, not a courtesy call.
++        auto guarantee_mainthread = _plugin->AlwaysMainThread();
++        flushParameters();
++      }
+     }
+   }
+ 

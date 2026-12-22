@@ -16,6 +16,19 @@ match the effective stream format.
 The previous VST3/AU MIDI output patches are no longer needed: clap-wrapper
 v0.18.0 includes upstream MIDI output support, including SysEx.
 
+### `clap-wrapper-auv2-idle-lock.patch`
+
+**Upstream:** https://github.com/free-audio/clap-wrapper
+
+Fixes an AUv2 deadlock during concurrent parameter automation (for example
+pluginval's “Parameter thread safety” test). The idle callback holds the AU
+main-thread mutex and previously waited unconditionally for the process spin
+lock before flushing parameters. While rendering, the process path can call
+host parameter listeners that re-enter the AU via `AudioUnitGetParameter`,
+which needs the main-thread mutex, causing each side to wait forever. The idle
+callback now uses `try_lock()` for parameter flushes and restarts, leaving the
+work pending for the next idle tick when a render is in progress.
+
 ## choc
 
 ### `choc_ObjectiveCHelpers.patch`
