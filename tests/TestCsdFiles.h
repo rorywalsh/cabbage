@@ -716,6 +716,34 @@ i2 0.5 10
 
 )";
 
+const std::string stringSessionState = R"(
+<Cabbage>[
+{"type": "form", "caption": "String Session State", "size": {"width": 360.0, "height": 220.0}, "guiMode": "queue", "pluginId": "sstr"},
+{"type": "comboBox", "bounds": {"left": 10.0, "top": 10.0, "width": 160.0, "height": 30.0}, "channels": [{"id": "presetCombo", "type": "string"}], "populate": {"fileType": ".json", "directories": ["fresh-presets"], "defaultLabel": "Load Preset"}, "automatable": false, "persistence": {"preset": false, "session": true}},
+{"type": "textEditor", "bounds": {"left": 10.0, "top": 50.0, "width": 300.0, "height": 120.0}, "channels": [{"id": "notesEditor", "type": "string"}], "label": {"text": "Initial notes"}}
+]</Cabbage>
+<CsoundSynthesizer>
+<CsOptions>
+-n -d
+</CsOptions>
+<CsInstruments>
+ksmps = 32
+nchnls = 2
+0dbfs = 1
+
+instr 1
+    cabbageSetValue "notesEditor", "Updated from Csound"
+    cabbageSet "presetCombo", "label.text", "Synced combo text"
+endin
+
+</CsInstruments>
+<CsScore>
+i1 0 0.1
+</CsScore>
+</CsoundSynthesizer>
+
+)";
+
 const std::string stateData = R"(
 <Cabbage>[
 {"type": "form", "caption": "State Data", "size": {"width": 320.0, "height": 180.0}, "guiMode": "queue", "pluginId": "sdat"}

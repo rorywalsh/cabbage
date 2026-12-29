@@ -142,6 +142,11 @@ class Engine
     // Set string channel data
     void setStringChannel(const std::string channel, std::string data);
 
+    // Set a widget string channel from Csound: updates the Csound string
+    // channel, the widget's channels[0].stringValue (for session persistence),
+    // and queues a UI update.
+    void setStringChannelValue(const std::string channel, const std::string &value);
+
     // Returns number of plugin paremters - even though lots of widgets have channels, only a select few can be plugin
     // parameters
     static int getNumberOfParameters(const std::string &csdFile);

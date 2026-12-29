@@ -1752,6 +1752,135 @@ TEST_CASE("cabbage state data opcodes persist in session state", "[CabbageApp]")
     std::filesystem::remove(tempPath);
 }
 
+//==============================================================================
+// TEST: session restore preserves string channels, strips stale populate
+// overrides, and string cabbageSetValue/label text sync works.
+//==============================================================================
+TEST_CASE("string session state and populate override sanitization", "[CabbageApp]")
+{
+    ensureValidSettingsFileExists();
+
+    const char* args[] = {"CabbageApp"};
+    auto app = std::make_unique<CabbageAudioApp>(1, const_cast<char**>(args));
+    REQUIRE(app != nullptr);
+
+    int nOutputChannels = 2;
+    int nBufferFrames = 512;
+    float** buffer = new float*[nOutputChannels];
+    for (unsigned int ch = 0; ch < nOutputChannels; ++ch)
+    {
+        buffer[ch] = new float[nBufferFrames];
+        memset(buffer[ch], 0, nBufferFrames * sizeof(float));
+    }
+
+    std::string csdContent = TestCsdFiles::stringSessionState;
+    std::filesystem::path tempPath = std::filesystem::temp_directory_path() /
+                                     ("test_stringSessionState_" + std::to_string(std::time(nullptr)) + ".csd");
+    {
+        std::ofstream tempFile(tempPath);
+        tempFile << csdContent;
+    }
+
+    app->setCsoundFile(tempPath.string());
+    REQUIRE(std::filesystem::exists(tempPath));
+
+    app->initialiseCabbage();
+    requireWidgetsResolved(app.get());
+
+    if (app->processor)
+        app->processor->setCabbageIsReady();
+
+    REQUIRE(app->processor != nullptr);
+    auto &engine = app->processor->getCabbageEngine();
+
+    nlohmann::json sessionState = {
+        {"cabbageWidgetsState", nlohmann::json::array({
+            {{"channels", nlohmann::json::array({
+                {{"id", "presetCombo"}, {"type", "string"}, {"stringValue", "My Preset.json"}}
+            })}}
+        })},
+        {"cabbageRuntimeOverrides", nlohmann::json::object({
+            {"presetCombo", nlohmann::json::object({
+                {"populate", nlohmann::json::object({{"directories", "/tmp/cabbage_stale_12345"}})},
+                {"label", nlohmann::json::object({{"text", "Runtime label"}})}
+            })}
+        })}
+    };
+
+    app->processor->loadPluginState(sessionState);
+
+    auto restoredWidget = engine.getWidgetCopyById("presetCombo");
+    REQUIRE(restoredWidget.has_value());
+    CHECK((*restoredWidget)["channels"][0]["stringValue"] == "My Preset.json");
+    // Stale populate override is ignored; the CSD's fresh config remains.
+    CHECK((*restoredWidget)["populate"]["directories"] == nlohmann::json::array({"fresh-presets"}));
+    CHECK((*restoredWidget)["label"]["text"] == "Runtime label");
+
+    std::vector<char> stringBuffer(1024, '\0');
+    engine.getCsound()->GetStringChannel("presetCombo", stringBuffer.data());
+    CHECK(std::string(stringBuffer.data()) == "My Preset.json");
+
+    auto saved = app->processor->savePluginState();
+    REQUIRE(saved.contains("cabbageRuntimeOverrides"));
+    CHECK(saved["cabbageRuntimeOverrides"].contains("presetCombo"));
+    CHECK_FALSE(saved["cabbageRuntimeOverrides"]["presetCombo"].contains("populate"));
+    CHECK(saved["cabbageRuntimeOverrides"]["presetCombo"]["label"]["text"] == "Runtime label");
+
+    // Run instr 1 to exercise string cabbageSetValue and label.text -> string value sync.
+    auto startTime = std::chrono::steady_clock::now();
+    auto endTime = startTime + std::chrono::seconds(3);
+    int iterationCount = 0;
+    while (std::chrono::steady_clock::now() < endTime && iterationCount < 150)
+    {
+        app->processor->process(buffer, buffer, nBufferFrames);
+        try
+        {
+            app->onIdle();
+        }
+        catch (...)
+        {
+            break;
+        }
+        iterationCount++;
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    REQUIRE(iterationCount > 0);
+
+    auto editorWidget = engine.getWidgetCopyById("notesEditor");
+    REQUIRE(editorWidget.has_value());
+    CHECK((*editorWidget)["channels"][0]["stringValue"] == "Updated from Csound");
+
+    auto comboWidget = engine.getWidgetCopyById("presetCombo");
+    REQUIRE(comboWidget.has_value());
+    CHECK((*comboWidget)["channels"][0]["stringValue"] == "Synced combo text");
+
+    const auto savedAfterOpcode = app->processor->savePluginState();
+    REQUIRE(savedAfterOpcode.contains("cabbageWidgetsState"));
+    bool foundEditorString = false;
+    bool foundComboString = false;
+    for (const auto &entry : savedAfterOpcode["cabbageWidgetsState"])
+    {
+        if (!entry.contains("channels") || !entry["channels"].is_array() || entry["channels"].empty())
+            continue;
+        const auto &channel = entry["channels"][0];
+        if (channel.value("id", "") == "notesEditor")
+            foundEditorString = channel.value("stringValue", "") == "Updated from Csound";
+        if (channel.value("id", "") == "presetCombo")
+            foundComboString = channel.value("stringValue", "") == "Synced combo text";
+    }
+    CHECK(foundEditorString);
+    CHECK(foundComboString);
+
+    app->addMessageToQueue(CabbageAudioApp::CommandType::StopAudio);
+    app->onIdle();
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    for (unsigned int ch = 0; ch < nOutputChannels; ++ch)
+        delete[] buffer[ch];
+    delete[] buffer;
+    std::filesystem::remove(tempPath);
+}
+
 void ensureValidSettingsFileExists() {
     std::string settingsPath = cabbage::File::getSettingsFile();
     if(std::filesystem::exists(settingsPath))

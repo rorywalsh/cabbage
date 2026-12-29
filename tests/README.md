@@ -12,7 +12,7 @@ instead of stalling the whole binary.
 
 | File | Cases | Tag | What it needs |
 |---|---|---|---|
-| `CabbageAppTests.cpp` | 19 | `[CabbageApp]`, `[CabbageApp][TrigStructs]`, `[CabbageAudioApp::AudioConfig]`, `[CabbageAudioApp]` | Csound + a vscabbage checkout (widget sources) |
+| `CabbageAppTests.cpp` | 20 | `[CabbageApp]`, `[CabbageApp][TrigStructs]`, `[CabbageAudioApp::AudioConfig]`, `[CabbageAudioApp]` | Csound + a vscabbage checkout (widget sources) |
 | `JsoncParsingTests.cpp` | 10 | `[JSONC]` | Csound; two cases also need vscabbage |
 | `TestCsdFiles.h` | — | — | Embedded `.csd` fixtures (no files needed at runtime) |
 | `FileBrowseStub.cpp` | — | — | Stubs the native file dialog |
@@ -65,7 +65,7 @@ Windows ARM:
 
 ---
 
-## `CabbageAppTests.cpp` — 19 cases
+## `CabbageAppTests.cpp` — 20 cases
 
 ### 1. `Basic CabbageApp construction and functionality`
 Builds an app with `--file test.csd`. Sections cover: audio-device scanning does not throw;
@@ -174,6 +174,12 @@ and checks that invalid JSON is rejected without replacing existing state. Verif
 data appears under `cabbageStateData` in `savePluginState()` and round-trips through
 `loadPluginState()`.
 
+### 20. `string session state and populate override sanitization`
+Loads `stringSessionState`. Restores a `stringValue` for a session-persisted string
+channel, verifies stale `populate.directories` runtime overrides are ignored, exercises
+the string `cabbageSetValue` overload, and checks `cabbageSet label.text` keeps a string
+channel value in sync.
+
 ---
 
 ## `JsoncParsingTests.cpp` — 10 cases
@@ -240,6 +246,7 @@ channel array.
 | `valueRoundTrip` | `cabbageSetValue`/`cabbageGetValue` round-trip |
 | `propertyRoundTrip` | `cabbageSet`/`cabbageGet` property round-trip |
 | `stateData` | `cabbageWriteStateData`/`cabbageReadStateData` session-state round-trip |
+| `stringSessionState` | string channel session restore and populate override sanitization |
 
 ## Adding a test
 

@@ -485,6 +485,32 @@ void Engine::setStringChannel(const std::string channel, std::string data)
     csound->SetStringChannel(channel.c_str(), (char *)data.c_str());
 }
 
+void Engine::setStringChannelValue(const std::string channel, const std::string &value)
+{
+    setStringChannel(channel, value);
+
+    // Update the widget JSON so session state and preset saves capture the new
+    // value even when the UI is closed.
+    updateWidget(channel, [&](nlohmann::json &widget) {
+        if (widget.contains("channels") && widget["channels"].is_array() &&
+            !widget["channels"].empty())
+        {
+            widget["channels"][0]["stringValue"] = value;
+        }
+    });
+
+    // Notify the UI through the normal opcode/widget update path. The channel
+    // payload merges into channels[0] via mergeJsonProperties().
+    nlohmann::json channelPatch = nlohmann::json::array();
+    channelPatch.push_back({{"stringValue", value}});
+    CabbageOpcodeData data;
+    data.channel = channel;
+    data.type = CabbageOpcodeData::MessageType::Identifier;
+    data.identifier = "channels.0.stringValue";
+    data.cabbageJson = {{"channels", channelPatch}};
+    opcodeData.enqueue(data);
+}
+
 //=============================================================================================
 void Engine::processCsoundMessages()
 {
@@ -1312,6 +1338,10 @@ void Engine::updateChannelCache(const CabbageOpcodeData &data)
     {
         auto overrideJson = data.cabbageJson;
         overrideJson.erase("value");
+        // Populate configuration is not state: it is re-established by the CSD
+        // or instrument on load, and dynamic paths (CSD_PATH / extracted .cabz
+        // temp dirs) must never be restored from a previous session.
+        overrideJson.erase("populate");
         if (!overrideJson.empty())
         {
             std::lock_guard<std::mutex> lock(runtimeOverridesMutex);
@@ -1717,8 +1747,12 @@ nlohmann::json Engine::saveSessionState()
         std::lock_guard<std::mutex> lock(runtimeOverridesMutex);
         for (const auto &[channel, mutation] : runtimeOverrides)
         {
-            if (!mutation.empty())
-                overrides[channel] = mutation;
+            if (!mutation.is_object())
+                continue;
+            auto sanitized = mutation;
+            sanitized.erase("populate");
+            if (!sanitized.empty())
+                overrides[channel] = std::move(sanitized);
         }
     }
     state["cabbageRuntimeOverrides"] = overrides;
@@ -1782,10 +1816,28 @@ void Engine::loadWidgetState(const nlohmann::json &state, bool isPresetLoad)
 
     // Runtime property overrides (cabbageSet mutations) saved alongside the
     // session state. Applied over the freshly-parsed CSD widgets below.
-    const nlohmann::json savedOverrides =
+    nlohmann::json savedOverrides =
         state.contains("cabbageRuntimeOverrides") && state["cabbageRuntimeOverrides"].is_object()
             ? state["cabbageRuntimeOverrides"]
             : nlohmann::json::object();
+
+    // Populate configuration is not session state: it often contains paths
+    // derived from CSD_PATH (which points at an extracted .cabz temp folder in
+    // Pro exports) and must be re-established by the instrument/CSD on load.
+    // Strip it so sessions saved by older builds recover cleanly.
+    for (auto it = savedOverrides.begin(); it != savedOverrides.end();)
+    {
+        if (it.value().is_object())
+        {
+            it.value().erase("populate");
+            if (it.value().empty())
+            {
+                it = savedOverrides.erase(it);
+                continue;
+            }
+        }
+        ++it;
+    }
 
     // Check if we have the widget state
     if (!state.contains("cabbageWidgetsState")) {
@@ -1802,6 +1854,7 @@ void Engine::loadWidgetState(const nlohmann::json &state, bool isPresetLoad)
     // Instead of replacing widgets, we'll merge the channel values from the loaded state.
     // Full-JSON entries (those with a "type" key) also have all their properties merged back.
     std::unordered_map<std::string, std::unordered_map<std::string, double>> channelUpdates;
+    std::unordered_map<std::string, std::unordered_map<std::string, std::string>> stringChannelUpdates;
     std::unordered_map<std::string, nlohmann::json> fullJsonUpdates;
 
     try {
@@ -1855,6 +1908,13 @@ void Engine::loadWidgetState(const nlohmann::json &state, bool isPresetLoad)
                         if (!channelId.empty())
                             channelUpdates[channelId][matchId] = value;
                     }
+
+                    if (!channelId.empty() && channel.contains("stringValue") &&
+                        channel["stringValue"].is_string())
+                    {
+                        stringChannelUpdates[channelId][matchId] =
+                            channel["stringValue"].get<std::string>();
+                    }
                 }
             }
         }
@@ -1873,7 +1933,8 @@ void Engine::loadWidgetState(const nlohmann::json &state, bool isPresetLoad)
     {
         std::lock_guard<std::mutex> lock(widgetsMutex);
 
-        lattice::logDebug << "Merging " << channelUpdates.size() << " channel updates and "
+        lattice::logDebug << "Merging " << channelUpdates.size() << " channel updates, "
+                          << stringChannelUpdates.size() << " string channel updates and "
                           << fullJsonUpdates.size() << " full-JSON updates into existing widgets";
 
         for (auto& widget : widgets)
@@ -1928,6 +1989,13 @@ void Engine::loadWidgetState(const nlohmann::json &state, bool isPresetLoad)
                             channel["range"] = nlohmann::json::object();
                         if (updates.count(matchId) > 0)
                             channel["range"]["value"] = updates[matchId];
+                    }
+
+                    if (!channelId.empty() && stringChannelUpdates.count(channelId) > 0)
+                    {
+                        auto& updates = stringChannelUpdates[channelId];
+                        if (updates.count(matchId) > 0)
+                            channel["stringValue"] = updates[matchId];
                     }
                 }
             }
