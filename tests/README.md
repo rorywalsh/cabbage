@@ -12,7 +12,7 @@ instead of stalling the whole binary.
 
 | File | Cases | Tag | What it needs |
 |---|---|---|---|
-| `CabbageAppTests.cpp` | 18 | `[CabbageApp]`, `[CabbageApp][TrigStructs]`, `[CabbageAudioApp::AudioConfig]`, `[CabbageAudioApp]` | Csound + a vscabbage checkout (widget sources) |
+| `CabbageAppTests.cpp` | 19 | `[CabbageApp]`, `[CabbageApp][TrigStructs]`, `[CabbageAudioApp::AudioConfig]`, `[CabbageAudioApp]` | Csound + a vscabbage checkout (widget sources) |
 | `JsoncParsingTests.cpp` | 10 | `[JSONC]` | Csound; two cases also need vscabbage |
 | `TestCsdFiles.h` | — | — | Embedded `.csd` fixtures (no files needed at runtime) |
 | `FileBrowseStub.cpp` | — | — | Stubs the native file dialog |
@@ -65,7 +65,7 @@ Windows ARM:
 
 ---
 
-## `CabbageAppTests.cpp` — 18 cases
+## `CabbageAppTests.cpp` — 19 cases
 
 ### 1. `Basic CabbageApp construction and functionality`
 Builds an app with `--file test.csd`. Sections cover: audio-device scanning does not throw;
@@ -167,6 +167,13 @@ Loads `quadPassThrough`, feeds a distinct constant into each of the four input c
 and checks that every output channel carries the matching input signal. This is the
 golden-routing check for the 4-in/4-out path.
 
+### 19. `cabbage state data opcodes persist in session state`
+Loads `stateData`. Writes generic JSON with `cabbageWriteStateData`, reads it with
+`cabbageReadStateData`, queries and updates it with `cabbageJsonGet`/`cabbageJsonSet`,
+and checks that invalid JSON is rejected without replacing existing state. Verifies the
+data appears under `cabbageStateData` in `savePluginState()` and round-trips through
+`loadPluginState()`.
+
 ---
 
 ## `JsoncParsingTests.cpp` — 10 cases
@@ -232,6 +239,7 @@ channel array.
 | `trigStructsSolo` | struct `cabbageGet`/`cabbageJsonGet` triggers |
 | `valueRoundTrip` | `cabbageSetValue`/`cabbageGetValue` round-trip |
 | `propertyRoundTrip` | `cabbageSet`/`cabbageGet` property round-trip |
+| `stateData` | `cabbageWriteStateData`/`cabbageReadStateData` session-state round-trip |
 
 ## Adding a test
 

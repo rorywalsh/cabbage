@@ -1638,6 +1638,120 @@ TEST_CASE("cabbageSet/cabbageGet property round-trip", "[CabbageApp]")
     std::filesystem::remove(tempPath);
 }
 
+//==============================================================================
+// TEST: cabbageWriteStateData / cabbageReadStateData persist generic JSON in
+// the host session state and interoperate with the cabbageJson opcodes.
+//==============================================================================
+TEST_CASE("cabbage state data opcodes persist in session state", "[CabbageApp]")
+{
+    ensureValidSettingsFileExists();
+
+    const char* args[] = {"CabbageApp"};
+    auto app = std::make_unique<CabbageAudioApp>(1, const_cast<char**>(args));
+    REQUIRE(app != nullptr);
+
+    int nOutputChannels = 2;
+    int nBufferFrames = 512;
+    float** buffer = new float*[nOutputChannels];
+    for (unsigned int ch = 0; ch < nOutputChannels; ++ch)
+    {
+        buffer[ch] = new float[nBufferFrames];
+        memset(buffer[ch], 0, nBufferFrames * sizeof(float));
+    }
+
+    std::string csdContent = TestCsdFiles::stateData;
+    std::filesystem::path tempPath = std::filesystem::temp_directory_path() /
+                                     ("test_stateData_" + std::to_string(std::time(nullptr)) + ".csd");
+    {
+        std::ofstream tempFile(tempPath);
+        tempFile << csdContent;
+    }
+
+    app->setCsoundFile(tempPath.string());
+    REQUIRE(std::filesystem::exists(tempPath));
+
+    app->initialiseCabbage();
+    requireWidgetsResolved(app.get());
+
+    if (app->processor)
+        app->processor->setCabbageIsReady();
+
+    std::vector<std::pair<std::string, double>> captured;
+    app->processor->hostCallback = [&](CabbageOpcodeData data) {
+        try
+        {
+            captured.emplace_back(data.channel, data.cabbageJson.value("value", 0.0));
+        }
+        catch (...) {}
+        app->hostCallback(data);
+    };
+
+    auto lastNumFor = [&](const std::string& ch) -> double {
+        for (auto it = captured.rbegin(); it != captured.rend(); ++it)
+        {
+            if (it->first == ch)
+                return it->second;
+        }
+        return -1.0;
+    };
+
+    auto startTime = std::chrono::steady_clock::now();
+    auto endTime = startTime + std::chrono::seconds(5);
+    int iterationCount = 0;
+    const int maxIterations = 1000;
+    while (std::chrono::steady_clock::now() < endTime && iterationCount < maxIterations &&
+           lastNumFor("sd_foo3") < 0)
+    {
+        app->processor->process(buffer, buffer, nBufferFrames);
+        try
+        {
+            app->onIdle();
+        }
+        catch (...)
+        {
+            break;
+        }
+        iterationCount++;
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    REQUIRE(iterationCount > 0);
+
+    CHECK(lastNumFor("sd_empty") == 1.0);
+    CHECK(lastNumFor("sd_name") == 1.0);
+    CHECK(lastNumFor("sd_foo") == 42.0);
+    CHECK(lastNumFor("sd_has") == 1.0);
+    CHECK(lastNumFor("sd_len") == 3.0);
+    CHECK(lastNumFor("sd_foo2") == 99.0);
+    CHECK(lastNumFor("sd_nested") == 1.0);
+    CHECK(lastNumFor("sd_foo3") == 99.0); // invalid write preserved prior state
+
+    REQUIRE(app->processor != nullptr);
+    auto savedState = app->processor->savePluginState();
+    REQUIRE(savedState.contains("cabbageStateData"));
+    CHECK(savedState["cabbageStateData"]["foo"] == 99);
+    CHECK(savedState["cabbageStateData"]["name"] == "cabbage");
+    CHECK(savedState["cabbageStateData"]["nested"]["value"] == "ok");
+    CHECK(savedState["cabbageStateData"]["items"] == nlohmann::json({1, 2, 3}));
+
+    savedState["cabbageStateData"]["foo"] = 123;
+    savedState["cabbageStateData"]["restored"] = "yes";
+    app->processor->loadPluginState(savedState);
+
+    const auto restored = nlohmann::json::parse(app->processor->getCabbageEngine().readStateData());
+    CHECK(restored["foo"] == 123);
+    CHECK(restored["restored"] == "yes");
+    CHECK(restored["nested"]["value"] == "ok");
+
+    app->addMessageToQueue(CabbageAudioApp::CommandType::StopAudio);
+    app->onIdle();
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    for (unsigned int ch = 0; ch < nOutputChannels; ++ch)
+        delete[] buffer[ch];
+    delete[] buffer;
+    std::filesystem::remove(tempPath);
+}
+
 void ensureValidSettingsFileExists() {
     std::string settingsPath = cabbage::File::getSettingsFile();
     if(std::filesystem::exists(settingsPath))

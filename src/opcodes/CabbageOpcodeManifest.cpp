@@ -148,6 +148,9 @@ CabbageTrigStructStatus registerCabbageOpcodes(CSOUND *raw)
     csnd::plugin<CabbageSaveState>(csndCs, "cabbageSaveState", "", "S", csnd::thread::i);
     csnd::plugin<CabbageSaveStateSelected>(csndCs, "cabbageSaveState", "", "SS[]", csnd::thread::i);
     csnd::plugin<CabbageLoadState>(csndCs, "cabbageLoadState", "", "S", csnd::thread::i);
+    csnd::plugin<CabbageWriteStateData>(csndCs, "cabbageWriteStateData", "", "S", csnd::thread::i);
+    csnd::plugin<CabbageReadStateData>(csndCs, "cabbageReadStateData", "S", "", csnd::thread::i);
+    csnd::plugin<CabbageReadStateData>(csndCs, "cabbageReadStateData", "S", "", csnd::thread::k);
 
     csnd::plugin<CabbageSendMessage>(csndCs, "cabbageSendMessage", "", "S", csnd::thread::i);
     csnd::plugin<CabbageSendMessage>(csndCs, "cabbageSendMessage", "", "kS", csnd::thread::k);

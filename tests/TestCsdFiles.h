@@ -716,4 +716,57 @@ i2 0.5 10
 
 )";
 
+const std::string stateData = R"(
+<Cabbage>[
+{"type": "form", "caption": "State Data", "size": {"width": 320.0, "height": 180.0}, "guiMode": "queue", "pluginId": "sdat"}
+]</Cabbage>
+<CsoundSynthesizer>
+<CsOptions>
+-n -d
+</CsOptions>
+<CsInstruments>
+ksmps = 32
+nchnls = 2
+0dbfs = 1
+
+instr 1
+    S0 cabbageReadStateData
+    cabbageSetValue "sd_empty", (strcmp(S0, "{}") == 0 ? 1 : 0)
+
+    cabbageWriteStateData "{\"foo\":42,\"name\":\"cabbage\",\"items\":[1,2,3]}"
+    S1 cabbageReadStateData
+    SName cabbageJsonGet S1, "name"
+    iFoo cabbageJsonGet S1, "foo"
+    iHas cabbageJsonHas S1, "items"
+    iLen cabbageJsonLen S1, "items"
+
+    S2 cabbageJsonSet S1, "foo", 99
+    S3 cabbageJsonSet S2, "nested.value", "ok"
+    cabbageWriteStateData S3
+    S4 cabbageReadStateData
+    iFoo2 cabbageJsonGet S4, "foo"
+    SType cabbageJsonType S4, "nested"
+
+    ; Invalid JSON must not replace the existing state.
+    cabbageWriteStateData "{bad json"
+    S5 cabbageReadStateData
+    iFoo3 cabbageJsonGet S5, "foo"
+
+    cabbageSetValue "sd_name", (strcmp(SName, "cabbage") == 0 ? 1 : 0)
+    cabbageSetValue "sd_foo", iFoo
+    cabbageSetValue "sd_has", iHas
+    cabbageSetValue "sd_len", iLen
+    cabbageSetValue "sd_foo2", iFoo2
+    cabbageSetValue "sd_nested", (strcmp(SType, "object") == 0 ? 1 : 0)
+    cabbageSetValue "sd_foo3", iFoo3
+endin
+
+</CsInstruments>
+<CsScore>
+i1 0 1
+</CsScore>
+</CsoundSynthesizer>
+
+)";
+
 } // namespace TestCsdFiles
