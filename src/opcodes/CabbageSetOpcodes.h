@@ -39,6 +39,13 @@ struct CabbageSetValue : csnd::InPlug<3>, CabbageOpcodes<3>
     int kCycles = 0;
 };
 
+struct CabbageSetValueString : csnd::InPlug<3>, CabbageOpcodes<3>
+{
+    int init() { return setStringValue(); };
+    int kperf() { return setStringValue(); };
+    int setStringValue();
+};
+
 struct CabbageSetInitString : csnd::InPlug<64>, CabbageOpcodes<64>
 {
     int init() { return setIdentifier(CabbageOpcodeData::PassType::Init); };

@@ -31,6 +31,19 @@
 #include <sstream>
 #include <filesystem>
 #include <ctime>
+#include <atomic>
+#include <chrono>
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <process.h>
+#else
+#include <unistd.h>
+#include <signal.h>
+#include <cerrno>
+#endif
 #endif
 
 namespace cabbage
@@ -1090,6 +1103,128 @@ std::string File::getCsOptions(const std::string &csdFilePath)
 }
 
 #ifdef CabbagePro
+namespace
+{
+long long currentCabzProcessId()
+{
+#if defined(_WIN32)
+    return static_cast<long long>(_getpid());
+#else
+    return static_cast<long long>(getpid());
+#endif
+}
+
+bool isProcessAlive(long long pid)
+{
+    if (pid <= 0)
+        return false;
+#if defined(_WIN32)
+    HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
+                                static_cast<DWORD>(pid));
+    if (handle == nullptr)
+        return GetLastError() == ERROR_ACCESS_DENIED;
+    DWORD exitCode = 0;
+    const bool alive = GetExitCodeProcess(handle, &exitCode) && exitCode == STILL_ACTIVE;
+    CloseHandle(handle);
+    return alive;
+#else
+    if (kill(static_cast<pid_t>(pid), 0) == 0)
+        return true;
+    return errno == EPERM;
+#endif
+}
+
+std::string makeTempComponent(std::string value)
+{
+    if (value.empty())
+        value = "plugin";
+    for (char &c : value)
+    {
+        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '_' && c != '.')
+            c = '_';
+    }
+    return value;
+}
+
+// Remove leftover extracted-resource directories from crashed/exited hosts
+// and legacy timestamp-only names. Live processes keep their directories.
+void sweepStaleCabzTempDirs()
+{
+    std::error_code ec;
+    const auto tempRoot = std::filesystem::temp_directory_path(ec);
+    if (ec)
+        return;
+
+    const auto legacyCutoff = std::filesystem::file_time_type::clock::now() - std::chrono::hours(24);
+    const std::string newPrefix = "cabbage_pro_";
+
+    for (const auto &entry : std::filesystem::directory_iterator(tempRoot, ec))
+    {
+        if (ec)
+            break;
+        std::error_code entryEc;
+        if (!entry.is_directory(entryEc) || entryEc)
+            continue;
+
+        const std::string name = entry.path().filename().string();
+        bool stale = false;
+
+        if (name.rfind(newPrefix, 0) == 0)
+        {
+            const std::string rest = name.substr(newPrefix.size());
+            const size_t underscore = rest.find('_');
+            if (underscore != std::string::npos)
+            {
+                try
+                {
+                    const long long pid = std::stoll(rest.substr(0, underscore));
+                    stale = !isProcessAlive(pid);
+                }
+                catch (...)
+                {
+                    stale = false;
+                }
+            }
+        }
+        else if (name.rfind("cabbage_", 0) == 0)
+        {
+            // Legacy name: cabbage_<binary>_<epoch>. No owning PID is
+            // recorded, so only remove folders untouched for a full day.
+            const auto modified = entry.last_write_time(entryEc);
+            stale = !entryEc && modified < legacyCutoff;
+        }
+
+        if (!stale)
+            continue;
+
+        std::error_code removeEc;
+        std::filesystem::remove_all(entry.path(), removeEc);
+        if (!removeEc)
+            lattice::logDebug << "Removed stale Cabbage temp directory: " << entry.path().string();
+    }
+}
+
+std::string createCabzTempDir(const std::string &binaryName)
+{
+    const auto tempRoot = std::filesystem::temp_directory_path();
+    const std::string component = makeTempComponent(binaryName);
+    static std::atomic<unsigned long long> sequence{0};
+    const long long pid = currentCabzProcessId();
+
+    for (int attempt = 0; attempt < 100; ++attempt)
+    {
+        const auto candidate = tempRoot /
+            ("cabbage_pro_" + std::to_string(pid) + "_" +
+             std::to_string(sequence.fetch_add(1)) + "_" + component);
+        std::error_code ec;
+        if (std::filesystem::create_directory(candidate, ec) && !ec)
+            return candidate.string();
+    }
+
+    throw std::runtime_error("Could not create a temporary directory for .cabz extraction");
+}
+}
+
 std::string File::extractCabzArchive(const std::string &resourceDir)
 {
     // Look for .cabz file in the resource directory
@@ -1109,8 +1244,12 @@ std::string File::extractCabzArchive(const std::string &resourceDir)
 
     lattice::logDebug << "Found .cabz archive: " << cabzPath;
 
+    std::string tempDir;
     try
     {
+        static std::once_flag sweepFlag;
+        std::call_once(sweepFlag, sweepStaleCabzTempDirs);
+
         // Read encrypted archive
         std::ifstream file(cabzPath, std::ios::binary);
         if (!file.is_open())
@@ -1137,10 +1276,8 @@ std::string File::extractCabzArchive(const std::string &resourceDir)
         std::vector<uint8_t> zipData = Decrypt::decryptData(encryptedData);
         lattice::logDebug << "Decrypted archive: " << zipData.size() << " bytes";
 
-        // Create temp directory
-        std::string tempDir = std::filesystem::temp_directory_path().string();
-        tempDir = lattice::File::joinPath(tempDir, "cabbage_" + binaryName + "_" + std::to_string(std::time(nullptr)));
-        std::filesystem::create_directories(tempDir);
+        // Create a uniquely named temp directory for this process/instance.
+        tempDir = createCabzTempDir(binaryName);
         lattice::logDebug << "Created temp directory: " << tempDir;
 
         // Create an input stream from decrypted zip data
@@ -1157,6 +1294,7 @@ std::string File::extractCabzArchive(const std::string &resourceDir)
         {
             lattice::logError << "Failed to extract some files from archive";
             cleanupCabzTempDir(tempDir);
+            tempDir.clear();
             return "";
         }
 
@@ -1165,6 +1303,8 @@ std::string File::extractCabzArchive(const std::string &resourceDir)
     }
     catch (const std::exception &e)
     {
+        if (!tempDir.empty())
+            cleanupCabzTempDir(tempDir);
         lattice::logError << "Failed to extract .cabz archive: " << e.what();
         return "";
     }

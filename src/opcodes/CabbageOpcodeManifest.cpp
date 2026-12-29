@@ -71,6 +71,8 @@ CabbageTrigStructStatus registerCabbageOpcodes(CSOUND *raw)
 
     csnd::plugin<CabbageSetValue>(csndCs, "cabbageSetValue", "", "Si", csnd::thread::i);
     csnd::plugin<CabbageSetValue>(csndCs, "cabbageSetValue", "", "SkP", csnd::thread::k);
+    csnd::plugin<CabbageSetValueString>(csndCs, "cabbageSetValue", "", "SS", csnd::thread::i);
+    csnd::plugin<CabbageSetValueString>(csndCs, "cabbageSetValue", "", "kSS", csnd::thread::k);
 
     csnd::plugin<CabbageSetInitString>(csndCs, "cabbageSet", "", "SW", csnd::thread::i);
     csnd::plugin<CabbageSetPerfString>(csndCs, "cabbageSet", "", "kSSW", csnd::thread::k);

@@ -60,6 +60,37 @@ int CabbageSetValue::setValue(int /*pass*/)
 }
 
 //=====================================================================================
+// cabbageSetValue SChannel, SValue
+// cabbageSetValue kTrig, SChannel, SValue
+//=====================================================================================
+int CabbageSetValueString::setStringValue()
+{
+    auto *hostData = static_cast<cabbage::Engine *>(csound->host_data());
+    if (hostData == nullptr)
+        return IS_OK;
+
+    int trigger = 1;
+    int channelIndex = 0;
+    int valueIndex = 1;
+    if (in_count() >= 3)
+    {
+        trigger = int(args[0]);
+        channelIndex = 1;
+        valueIndex = 2;
+    }
+
+    if (trigger == 0)
+        return IS_OK;
+
+    const std::string channel = getSafeString(args, channelIndex);
+    if (channel.empty())
+        return IS_OK;
+
+    hostData->setStringChannelValue(channel, getSafeString(args, valueIndex));
+    return IS_OK;
+}
+
+//=====================================================================================
 // cabbageSet kTrig, "channel", "identifier("arg")
 // cabbageSet kTrig, "channel", "identifier", "Sarg"
 //=====================================================================================

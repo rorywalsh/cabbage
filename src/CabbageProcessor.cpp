@@ -1223,9 +1223,32 @@ void CabbageProcessor::onIdle()
             // Check if this message contains a populate update AND should be processed
             bool hasPopulateUpdate = dataCopy.cabbageJson.contains("populate") && !dataCopy.skipPopulateProcessing;
 
-            cabbage.updateWidget(dataCopy.channel, [dataCopy](nlohmann::json &j) {
+            // For string-channel widgets (textEditor, etc.), updating label.text
+            // from Csound should also update the channel value so display, Csound
+            // and session persistence stay in sync.
+            bool labelTextUpdatesStringChannel = false;
+            std::string labelTextStringValue;
+            cabbage.updateWidget(dataCopy.channel, [&](nlohmann::json &j) {
                 cabbage::Parser::mergeJsonProperties(j, dataCopy.cabbageJson);
+                if (dataCopy.type == CabbageOpcodeData::MessageType::Identifier &&
+                    dataCopy.cabbageJson.contains("label") &&
+                    dataCopy.cabbageJson["label"].is_object() &&
+                    dataCopy.cabbageJson["label"].contains("text") &&
+                    dataCopy.cabbageJson["label"]["text"].is_string() &&
+                    j.contains("channels") && j["channels"].is_array() &&
+                    !j["channels"].empty() && j["channels"][0].is_object())
+                {
+                    auto &firstChannel = j["channels"][0];
+                    if (firstChannel.value("type", std::string("number")) == "string")
+                    {
+                        labelTextStringValue = dataCopy.cabbageJson["label"]["text"].get<std::string>();
+                        firstChannel["stringValue"] = labelTextStringValue;
+                        labelTextUpdatesStringChannel = true;
+                    }
+                }
             });
+            if (labelTextUpdatesStringChannel)
+                cabbage.setStringChannel(dataCopy.channel, labelTextStringValue);
 
             // If this update included populate data and should be processed, trigger async processing
             if (hasPopulateUpdate)
