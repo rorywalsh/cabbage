@@ -244,6 +244,11 @@ class Engine
     // isPresetLoad: true for DAW preset loads (checks persistence.preset), false for session loads (checks persistence.session)
     void loadWidgetState(const nlohmann::json &state, bool isPresetLoad = true);
 
+    // Generic JSON state data saved in the DAW session state by
+    // cabbageWriteStateData and read back by cabbageReadStateData.
+    bool writeStateData(const std::string &jsonText, std::string *error = nullptr);
+    std::string readStateData() const;
+
     //=====================================================================================
     // WebView Command Processing - Central handler for UI messages
     //=====================================================================================
@@ -311,6 +316,8 @@ class Engine
     // a reload while CSD edits always win.
     std::unordered_map<std::string, nlohmann::json> runtimeOverrides;
     mutable std::mutex runtimeOverridesMutex;
+    nlohmann::json stateData = nlohmann::json::object();
+    mutable std::mutex stateDataMutex;
     std::atomic<long long> totalSamplesCounter {0};
     std::atomic<uint32_t> currentBlockSampleOffset {0};
     bool csoundOutputEnabled = false;

@@ -48,3 +48,19 @@ struct CabbageLoadState : csnd::InPlug<1>
     int kperf();
     int readDataFromDisk();
 };
+
+// cabbageWriteStateData SJson
+// Stores arbitrary JSON data in the plugin's DAW session state.
+struct CabbageWriteStateData : csnd::InPlug<1>
+{
+    int init();
+};
+
+// SJson cabbageReadStateData
+// Returns the plugin's generic state data as JSON.
+struct CabbageReadStateData : csnd::Plugin<1, 0>
+{
+    int init() { return readStateData(); };
+    int kperf() { return readStateData(); };
+    int readStateData();
+};

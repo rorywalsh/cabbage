@@ -24,6 +24,20 @@
 #include "CabbageUtils.h"
 #include "../CabbageProcessor.h"
 
+#include <cstring>
+
+namespace
+{
+std::string safeStateString(const STRINGDAT &strData)
+{
+    if (strData.data == nullptr || strData.size <= 0)
+        return {};
+    const size_t maxLen = static_cast<size_t>(strData.size) + 1;
+    const size_t len = strnlen(strData.data, maxLen);
+    return std::string(strData.data, len);
+}
+}
+
 //=====================================================================================
 int CabbageSaveState::init()
 {
@@ -113,5 +127,37 @@ int CabbageLoadState::readDataFromDisk()
         }
     });
     
+    return IS_OK;
+}
+
+//=====================================================================================
+int CabbageWriteStateData::init()
+{
+    auto *hostData = static_cast<cabbage::Engine *>(csound->host_data());
+    if (hostData == nullptr || in_count() < 1)
+        return IS_OK;
+
+    const std::string jsonText = safeStateString(args.str_data(0));
+    std::string error;
+    if (!hostData->writeStateData(jsonText, &error))
+    {
+        const std::string message = "cabbageWriteStateData: invalid JSON: " + error;
+        lattice::logError << message;
+        csound->message(message);
+    }
+
+    return IS_OK;
+}
+
+//=====================================================================================
+int CabbageReadStateData::readStateData()
+{
+    auto *hostData = static_cast<cabbage::Engine *>(csound->host_data());
+    std::string jsonText = "{}";
+    if (hostData != nullptr)
+        jsonText = hostData->readStateData();
+
+    outargs.str_data(0).size = int(jsonText.size()) + 1;
+    outargs.str_data(0).data = csound->strdup(const_cast<char *>(jsonText.c_str()));
     return IS_OK;
 }

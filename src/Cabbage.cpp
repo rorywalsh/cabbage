@@ -1722,11 +1722,44 @@ nlohmann::json Engine::saveSessionState()
         }
     }
     state["cabbageRuntimeOverrides"] = overrides;
+    {
+        std::lock_guard<std::mutex> lock(stateDataMutex);
+        state["cabbageStateData"] = stateData;
+    }
     return state;
+}
+
+bool Engine::writeStateData(const std::string &jsonText, std::string *error)
+{
+    try
+    {
+        nlohmann::json parsed = nlohmann::json::parse(jsonText);
+        std::lock_guard<std::mutex> lock(stateDataMutex);
+        stateData = std::move(parsed);
+        return true;
+    }
+    catch (const nlohmann::json::exception &e)
+    {
+        if (error != nullptr)
+            *error = e.what();
+        return false;
+    }
+}
+
+std::string Engine::readStateData() const
+{
+    std::lock_guard<std::mutex> lock(stateDataMutex);
+    return stateData.dump();
 }
 
 void Engine::loadWidgetState(const nlohmann::json &state, bool isPresetLoad)
 {
+    if (state.contains("cabbageStateData"))
+    {
+        std::lock_guard<std::mutex> lock(stateDataMutex);
+        stateData = state["cabbageStateData"];
+    }
+
     // Debug: log incoming state for string channels
     if (state.contains("cabbageWidgetsState") && state["cabbageWidgetsState"].is_array())
     {
