@@ -70,9 +70,8 @@ void syncListBoxRangeWithItems(const nlohmann::json &widget, nlohmann::json &cha
 //========================================================================================
 pluginType *LatticeProcessorPluginFactory::createPlugin(const clap_host *host)
 {
-    // create a new instance of CabbageProcessor
-    auto *processor = new CabbageProcessor();
-    return new pluginType(host, *processor);
+    // The plugin owns the processor and deletes it together with the plugin.
+    return new pluginType(host, std::make_unique<CabbageProcessor>());
 }
 //========================================================================================
 // CabbageProcessor Constructor

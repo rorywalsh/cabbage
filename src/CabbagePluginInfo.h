@@ -21,7 +21,7 @@
 #include <clap/clap.h>
 #include "CabbageProcessor.h"
 
-#if !defined(CabbagePluginSynthAUv2) || defined(CabbagePluginEffectAUv2)
+#if !defined(CabbagePluginSynthAUv2) && !defined(CabbagePluginEffectAUv2) && !defined(CabbagePluginMidiFxAUv2)
 
 namespace {
     struct PluginInfo {
@@ -137,6 +137,11 @@ inline const clap_plugin_descriptor* getDescriptor() {
     #if defined(CabbagePluginSynthAUv2) || defined(CabbagePluginEffectAUv2)
         .id = "com.cabbageaudio.1d47",
         .name = "Cabbage1d47Plugin",
+    #elif defined(CabbagePluginMidiFxAUv2)
+        // Keep the AU descriptor ID static like the Synth/Effect templates so
+        // Pro bundle patching can rewrite it before any .cabz extraction.
+        .id = "com.cabbageaudio.CabbagePluginMidiFxAUv2",
+        .name = "CabbagePluginMidiFxAUv2",
     #else
         .id = pluginInfo.id.c_str(),
         .name = pluginInfo.name.c_str(),       
