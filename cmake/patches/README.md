@@ -16,6 +16,16 @@ match the effective stream format.
 The previous VST3/AU MIDI output patches are no longer needed: clap-wrapper
 v0.18.0 includes upstream MIDI output support, including SysEx.
 
+### `clap-wrapper-auv2-midi-output-port-index.patch`
+
+**Upstream:** https://github.com/free-audio/clap-wrapper
+
+Fixes AUv2 MIDI output being dropped. CLAP event `port_index` is the index of
+the port in the note-ports list, not `clap_note_port_info.id`. The wrapper
+compared the event port index against the port id, so Cabbage's output port
+(id 1, index 0) never matched events using port index 0. Route output events
+by their output port index instead.
+
 ### `clap-wrapper-auv2-idle-lock.patch`
 
 **Upstream:** https://github.com/free-audio/clap-wrapper

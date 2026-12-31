@@ -51,4 +51,8 @@ function(apply_clap_wrapper_patches)
         ${PATCH_DIR}/clap-wrapper-auv2-idle-lock.patch
         "AUv2 idle lock deadlock fix"
     )
+    apply_clap_wrapper_patch(
+        ${PATCH_DIR}/clap-wrapper-auv2-midi-output-port-index.patch
+        "AUv2 MIDI output port index fix"
+    )
 endfunction()

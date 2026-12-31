@@ -1,0 +1,67 @@
+--- a/src/wrapasauv2.cpp
++++ b/src/wrapasauv2.cpp
+@@ -2967,7 +2967,9 @@
+ 
+ void WrapAsAUV2::send(const Clap::AUv2::clap_multi_event_t &event)
+ {
+-  // port index maps back to MIDI out
++  // CLAP event port_index is the index of the output port in the
++  // note-ports list, not clap_note_port_info.id; MIDIOutput stores that
++  // output index in _auport.
+   auto type = event.header.type;
+   switch (type)
+   {
+@@ -2976,7 +2978,7 @@
+       auto portid = event.note.port_index;
+       for (auto &i : _midi_outports)
+       {
+-        if (i->_info.id == portid)
++        if (i->_auport == portid)
+         {
+           i->addNoteOn(event.note.channel, event.note.key, event.note.velocity * 127.f);
+           break;
+@@ -2989,7 +2991,7 @@
+       auto portid = event.note.port_index;
+       for (auto &i : _midi_outports)
+       {
+-        if (i->_info.id == portid)
++        if (i->_auport == portid)
+         {
+           i->addNoteOff(event.note.channel, event.note.key, event.note.velocity * 127.f);
+           break;
+@@ -3002,7 +3004,7 @@
+       auto portid = event.midi.port_index;
+       for (auto &i : _midi_outports)
+       {
+-        if (i->_info.id == portid)
++        if (i->_auport == portid)
+         {
+           i->addMIDI3Byte(event.midi.data);
+           break;
+@@ -3020,7 +3022,7 @@
+         auto portid = event.noteexpression.port_index;
+         for (auto &i : _midi_outports)
+         {
+-          if (i->_info.id == portid)
++          if (i->_auport == portid)
+           {
+             i->addMIDI3Byte(bytes);
+             break;
+@@ -3035,7 +3037,7 @@
+       auto portid = sx.port_index;
+       for (auto &i : _midi_outports)
+       {
+-        if (i->_info.id == portid)
++        if (i->_auport == portid)
+         {
+           i->addSysEx(sx.buffer, sx.size);
+           break;
+@@ -3055,7 +3057,7 @@
+         auto portid = event.midi2.port_index;
+         for (auto &i : _midi_outports)
+         {
+-          if (i->_info.id == portid)
++          if (i->_auport == portid)
+           {
+             i->addMIDI3Byte(bytes);
+             break;

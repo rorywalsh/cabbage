@@ -35,3 +35,10 @@ The VST3 artifact is checked with the prebuilt `pluginval` release via
 `tools/ci/run_pluginval.py`. The AUv2 component is installed into the user's
 Components directory and checked with Apple's `auval` via
 `tools/ci/run_auval.py`.
+
+`CabbagePluginAUv2MidiOutput.csd` emits a note with `noteondur` and `-Q0`.
+`tools/ci/run_au_midi_output.py` stages it under the Synth and MidiFx AUv2
+binary names, installs each component, compiles the tiny AudioToolbox host in
+`AUMidiOutputTest.c`, and asserts that the host's MIDI output callback receives
+the note-on and note-off. This is a regression test for AUv2 MIDI output port
+routing (CLAP `port_index` vs `clap_note_port_info.id`).
