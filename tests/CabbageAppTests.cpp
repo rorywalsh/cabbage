@@ -1881,6 +1881,324 @@ TEST_CASE("string session state and populate override sanitization", "[CabbageAp
     std::filesystem::remove(tempPath);
 }
 
+//==============================================================================
+// TEST: persistence.preset controls preset files (cabbageSaveState/loadState)
+// and persistence.session controls DAW session state independently.
+//==============================================================================
+TEST_CASE("preset and session persistence scopes are independent", "[CabbageApp]")
+{
+    ensureValidSettingsFileExists();
+
+    const char* args[] = {"CabbageApp"};
+    auto app = std::make_unique<CabbageAudioApp>(1, const_cast<char**>(args));
+    REQUIRE(app != nullptr);
+
+    int nOutputChannels = 2;
+    int nBufferFrames = 512;
+    float** buffer = new float*[nOutputChannels];
+    for (unsigned int ch = 0; ch < nOutputChannels; ++ch)
+    {
+        buffer[ch] = new float[nBufferFrames];
+        memset(buffer[ch], 0, nBufferFrames * sizeof(float));
+    }
+
+    std::filesystem::path tempPath = std::filesystem::temp_directory_path() /
+                                     ("test_presetSessionPersistence_" + std::to_string(std::time(nullptr)) + ".csd");
+    {
+        std::ofstream tempFile(tempPath);
+        tempFile << TestCsdFiles::presetSessionPersistence;
+    }
+
+    app->setCsoundFile(tempPath.string());
+    REQUIRE(std::filesystem::exists(tempPath));
+
+    app->initialiseCabbage();
+    requireWidgetsResolved(app.get(), 4);
+
+    REQUIRE(app->processor != nullptr);
+    auto& engine = app->processor->getCabbageEngine();
+
+    auto findChannelValue = [](const nlohmann::json& state, const std::string& channelId)
+        -> std::optional<double>
+    {
+        if (!state.contains("cabbageWidgetsState") || !state["cabbageWidgetsState"].is_array())
+            return std::nullopt;
+        for (const auto& widget : state["cabbageWidgetsState"])
+        {
+            if (!widget.is_object() || !widget.contains("channels") || !widget["channels"].is_array())
+                continue;
+            for (const auto& channel : widget["channels"])
+            {
+                if (!channel.is_object() || channel.value("id", "") != channelId)
+                    continue;
+                if (channel.contains("range") && channel["range"].is_object() &&
+                    channel["range"].contains("value") && channel["range"]["value"].is_number())
+                {
+                    return channel["range"]["value"].get<double>();
+                }
+            }
+        }
+        return std::nullopt;
+    };
+
+    auto widgetValue = [&](const std::string& channelId) -> double
+    {
+        auto widget = engine.getWidgetCopyById(channelId);
+        REQUIRE(widget.has_value());
+        REQUIRE((*widget).contains("channels"));
+        REQUIRE((*widget)["channels"].is_array());
+        REQUIRE(!(*widget)["channels"].empty());
+        return (*widget)["channels"][0]["range"]["value"].get<double>();
+    };
+
+    auto controlValue = [&](const std::string& channelId) -> double
+    {
+        return engine.getCsound()->GetControlChannel(channelId.c_str());
+    };
+
+    engine.setControlChannel("presetOnly", 1.5f);
+    engine.setControlChannel("sessionOnly", 2.25f);
+    engine.setControlChannel("bothScopes", 3.5f);
+
+    // Preset files: presetOnly is preset:false, sessionOnly is preset:true;
+    // only sessionOnly and bothScopes belong in the file.
+    auto presetState = engine.saveWidgetChannelData({}, true, true);
+    CHECK_FALSE(findChannelValue(presetState, "presetOnly").has_value());
+    CHECK(findChannelValue(presetState, "sessionOnly") == Catch::Approx(2.25));
+    CHECK(findChannelValue(presetState, "bothScopes") == Catch::Approx(3.5));
+
+    // DAW session state: presetOnly is session:true, sessionOnly is
+    // session:false; only presetOnly and bothScopes belong in the state.
+    auto sessionState = app->processor->savePluginState();
+    CHECK(findChannelValue(sessionState, "presetOnly") == Catch::Approx(1.5));
+    CHECK_FALSE(findChannelValue(sessionState, "sessionOnly").has_value());
+    CHECK(findChannelValue(sessionState, "bothScopes") == Catch::Approx(3.5));
+
+    // Build a load payload containing all three widgets, as an older/saved
+    // file might. Session load must ignore sessionOnly.
+    nlohmann::json combinedState = sessionState;
+    for (const auto& entry : presetState["cabbageWidgetsState"])
+    {
+        bool isSessionOnly = entry.contains("channels") && entry["channels"].is_array();
+        if (isSessionOnly)
+        {
+            isSessionOnly = false;
+            for (const auto& channel : entry["channels"])
+            {
+                if (channel.is_object() && channel.value("id", "") == "sessionOnly")
+                {
+                    isSessionOnly = true;
+                    break;
+                }
+            }
+        }
+        if (isSessionOnly)
+            combinedState["cabbageWidgetsState"].push_back(entry);
+    }
+
+    engine.setControlChannel("presetOnly", 0.0f);
+    engine.setControlChannel("sessionOnly", 0.0f);
+    engine.setControlChannel("bothScopes", 0.0f);
+    engine.loadWidgetState(combinedState, false);
+
+    CHECK(controlValue("presetOnly") == Catch::Approx(1.5));
+    CHECK(controlValue("sessionOnly") == Catch::Approx(0.0));
+    CHECK(controlValue("bothScopes") == Catch::Approx(3.5));
+    CHECK(widgetValue("presetOnly") == Catch::Approx(1.5));
+    CHECK(widgetValue("sessionOnly") == Catch::Approx(0.0));
+    CHECK(widgetValue("bothScopes") == Catch::Approx(3.5));
+
+    // Preset load must ignore presetOnly, even if the file contains a new value.
+    nlohmann::json presetLoadState = combinedState;
+    for (auto& entry : presetLoadState["cabbageWidgetsState"])
+    {
+        if (!entry.contains("channels") || !entry["channels"].is_array())
+            continue;
+        for (auto& channel : entry["channels"])
+        {
+            if (channel.is_object() && channel.value("id", "") == "presetOnly")
+                channel["range"]["value"] = 7.0;
+        }
+    }
+
+    engine.setControlChannel("presetOnly", 0.0f);
+    engine.setControlChannel("sessionOnly", 0.0f);
+    engine.setControlChannel("bothScopes", 0.0f);
+    engine.loadWidgetState(presetLoadState, true);
+
+    CHECK(controlValue("presetOnly") == Catch::Approx(0.0));
+    CHECK(controlValue("sessionOnly") == Catch::Approx(2.25));
+    CHECK(controlValue("bothScopes") == Catch::Approx(3.5));
+    CHECK(widgetValue("presetOnly") == Catch::Approx(1.5));
+    CHECK(widgetValue("sessionOnly") == Catch::Approx(2.25));
+    CHECK(widgetValue("bothScopes") == Catch::Approx(3.5));
+
+    app->addMessageToQueue(CabbageAudioApp::CommandType::StopAudio);
+    app->onIdle();
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    for (unsigned int ch = 0; ch < nOutputChannels; ++ch)
+        delete[] buffer[ch];
+    delete[] buffer;
+    std::filesystem::remove(tempPath);
+}
+
+//==============================================================================
+// TEST: the cabbageSaveState/cabbageLoadState opcodes use persistence.preset,
+// not the DAW session persistence flag.
+//==============================================================================
+TEST_CASE("preset state opcodes honor persistence.preset", "[CabbageApp]")
+{
+    ensureValidSettingsFileExists();
+
+    const char* args[] = {"CabbageApp"};
+    auto app = std::make_unique<CabbageAudioApp>(1, const_cast<char**>(args));
+    REQUIRE(app != nullptr);
+
+    int nOutputChannels = 2;
+    int nBufferFrames = 512;
+    float** buffer = new float*[nOutputChannels];
+    for (unsigned int ch = 0; ch < nOutputChannels; ++ch)
+    {
+        buffer[ch] = new float[nBufferFrames];
+        memset(buffer[ch], 0, nBufferFrames * sizeof(float));
+    }
+
+    const auto uniqueSuffix = std::to_string(std::time(nullptr));
+    const auto tempDir = std::filesystem::temp_directory_path();
+    const auto csdPath = tempDir / ("test_presetSessionOpcodes_" + uniqueSuffix + ".csd");
+    const auto presetPath = tempDir / ("test_presetSessionOpcodes_" + uniqueSuffix + ".json");
+    std::filesystem::remove(presetPath);
+
+    std::string csdContent = TestCsdFiles::presetSessionOpcodes;
+    const std::string placeholder = "@PRESET_PATH@";
+    const std::string presetPathString = presetPath.generic_string();
+    size_t pos = 0;
+    while ((pos = csdContent.find(placeholder, pos)) != std::string::npos)
+    {
+        csdContent.replace(pos, placeholder.size(), presetPathString);
+        pos += presetPathString.size();
+    }
+    {
+        std::ofstream tempFile(csdPath);
+        tempFile << csdContent;
+    }
+
+    app->setCsoundFile(csdPath.string());
+    REQUIRE(std::filesystem::exists(csdPath));
+
+    app->initialiseCabbage();
+    requireWidgetsResolved(app.get(), 4);
+    REQUIRE(app->processor != nullptr);
+
+    auto& engine = app->processor->getCabbageEngine();
+    auto controlValue = [&](const std::string& channelId) -> double
+    {
+        return engine.getCsound()->GetControlChannel(channelId.c_str());
+    };
+    auto findChannelValue = [](const nlohmann::json& state, const std::string& channelId)
+        -> std::optional<double>
+    {
+        if (!state.contains("cabbageWidgetsState") || !state["cabbageWidgetsState"].is_array())
+            return std::nullopt;
+        for (const auto& widget : state["cabbageWidgetsState"])
+        {
+            if (!widget.is_object() || !widget.contains("channels") || !widget["channels"].is_array())
+                continue;
+            for (const auto& channel : widget["channels"])
+            {
+                if (channel.is_object() && channel.value("id", "") == channelId &&
+                    channel.contains("range") && channel["range"].is_object() &&
+                    channel["range"].contains("value") && channel["range"]["value"].is_number())
+                {
+                    return channel["range"]["value"].get<double>();
+                }
+            }
+        }
+        return std::nullopt;
+    };
+
+    engine.setControlChannel("opPresetOnly", 1.5f);
+    engine.setControlChannel("opSessionOnly", 2.25f);
+    engine.setControlChannel("opBothScopes", 3.5f);
+
+    // instr 1 calls cabbageSaveState at score time 0.
+    nlohmann::json savedPreset;
+    const auto saveDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    for (int i = 0; i < 80 && std::chrono::steady_clock::now() < saveDeadline; ++i)
+    {
+        app->processor->process(buffer, buffer, nBufferFrames);
+        app->onIdle();
+        if (std::filesystem::exists(presetPath) && std::filesystem::file_size(presetPath) > 0)
+        {
+            try
+            {
+                std::ifstream in(presetPath);
+                savedPreset = nlohmann::json::parse(in);
+                break;
+            }
+            catch (...)
+            {
+                // The detached writer may still be finishing.
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    REQUIRE(savedPreset.is_object());
+    CHECK_FALSE(findChannelValue(savedPreset, "opPresetOnly").has_value());
+    CHECK(findChannelValue(savedPreset, "opSessionOnly") == Catch::Approx(2.25));
+    CHECK(findChannelValue(savedPreset, "opBothScopes") == Catch::Approx(3.5));
+
+    // Overwrite the file with a payload that includes the preset-excluded
+    // widget; instr 2 calls cabbageLoadState at score time 2.0.
+    nlohmann::json loadPayload = savedPreset;
+    loadPayload["cabbageWidgetsState"].push_back({
+        {"channels", nlohmann::json::array({
+            {
+                {"id", "opPresetOnly"},
+                {"range", nlohmann::json::object({
+                    {"value", 7.0}
+                })}
+            }
+        })}
+    });
+    {
+        std::ofstream out(presetPath);
+        out << loadPayload.dump(4);
+    }
+
+    engine.setControlChannel("opPresetOnly", 0.0f);
+    engine.setControlChannel("opSessionOnly", 0.0f);
+    engine.setControlChannel("opBothScopes", 0.0f);
+
+    const auto loadDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    for (int i = 0; i < 400 && std::chrono::steady_clock::now() < loadDeadline; ++i)
+    {
+        app->processor->process(buffer, buffer, nBufferFrames);
+        app->onIdle();
+        if (std::abs(controlValue("opSessionOnly") - 2.25) < 0.001 &&
+            std::abs(controlValue("opBothScopes") - 3.5) < 0.001)
+        {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+
+    CHECK(controlValue("opPresetOnly") == Catch::Approx(0.0));
+    CHECK(controlValue("opSessionOnly") == Catch::Approx(2.25));
+    CHECK(controlValue("opBothScopes") == Catch::Approx(3.5));
+
+    app->addMessageToQueue(CabbageAudioApp::CommandType::StopAudio);
+    app->onIdle();
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    for (unsigned int ch = 0; ch < nOutputChannels; ++ch)
+        delete[] buffer[ch];
+    delete[] buffer;
+    std::filesystem::remove(csdPath);
+    std::filesystem::remove(presetPath);
+}
+
 void ensureValidSettingsFileExists() {
     std::string settingsPath = cabbage::File::getSettingsFile();
     if(std::filesystem::exists(settingsPath))

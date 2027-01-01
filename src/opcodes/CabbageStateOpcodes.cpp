@@ -55,7 +55,8 @@ int CabbageSaveState::writeDataToDisk()
     auto *hostData = static_cast<cabbage::Engine *>(csound->host_data());
 
     std::thread([hostData, stateFile]() {
-        nlohmann::json stateJson = hostData->saveWidgetChannelData({}, true);
+        // Preset files use persistence.preset.
+        nlohmann::json stateJson = hostData->saveWidgetChannelData({}, true, true);
         cabbage::File::writeToFile(stateFile, stateJson.dump(4));
         lattice::logDebug << "Widget channel data saved to: " << stateFile;
     }).detach();
@@ -80,7 +81,8 @@ int CabbageSaveStateSelected::init()
     }
 
     std::thread([hostData, stateFile, fullJsonIds]() {
-        nlohmann::json stateJson = hostData->saveWidgetChannelData(fullJsonIds, false);
+        // Preset files use persistence.preset.
+        nlohmann::json stateJson = hostData->saveWidgetChannelData(fullJsonIds, false, true);
         cabbage::File::writeToFile(stateFile, stateJson.dump(4));
         lattice::logDebug << "Widget state saved to: " << stateFile;
     }).detach();
@@ -117,8 +119,8 @@ int CabbageLoadState::readDataFromDisk()
             
             // Use the utility function to load the widget state
             // This handles: widgets array update, Csound channels, parameters, and UI queue
-            // false = session load, checks persistence.session
-            hostData->loadWidgetState(stateJson, false);
+            // true = preset load, checks persistence.preset
+            hostData->loadWidgetState(stateJson, true);
             
             lattice::logDebug << "State loaded successfully from: " << stateFile;
             

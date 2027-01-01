@@ -797,4 +797,58 @@ i1 0 1
 
 )";
 
+const std::string presetSessionPersistence = R"(
+<Cabbage>[
+{"type": "form", "caption": "Preset Session Persistence", "size": {"width": 360.0, "height": 220.0}, "guiMode": "queue", "pluginId": "pper"},
+{"type": "rotarySlider", "bounds": {"left": 20.0, "top": 20.0, "width": 80.0, "height": 80.0}, "channels": [{"id": "presetOnly", "range": {"min": 0.0, "max": 10.0, "defaultValue": 0.0}}], "persistence": {"preset": false, "session": true}},
+{"type": "rotarySlider", "bounds": {"left": 120.0, "top": 20.0, "width": 80.0, "height": 80.0}, "channels": [{"id": "sessionOnly", "range": {"min": 0.0, "max": 10.0, "defaultValue": 0.0}}], "persistence": {"preset": true, "session": false}},
+{"type": "rotarySlider", "bounds": {"left": 220.0, "top": 20.0, "width": 80.0, "height": 80.0}, "channels": [{"id": "bothScopes", "range": {"min": 0.0, "max": 10.0, "defaultValue": 0.0}}], "persistence": {"preset": true, "session": true}}
+]</Cabbage>
+<CsoundSynthesizer>
+<CsOptions>
+-n -d
+</CsOptions>
+<CsInstruments>
+ksmps = 32
+nchnls = 2
+0dbfs = 1
+</CsInstruments>
+<CsScore>
+</CsScore>
+</CsoundSynthesizer>
+
+)";
+
+const std::string presetSessionOpcodes = R"(
+<Cabbage>[
+{"type": "form", "caption": "Preset Session Opcodes", "size": {"width": 360.0, "height": 220.0}, "guiMode": "queue", "pluginId": "popc"},
+{"type": "rotarySlider", "bounds": {"left": 20.0, "top": 20.0, "width": 80.0, "height": 80.0}, "channels": [{"id": "opPresetOnly", "range": {"min": 0.0, "max": 10.0, "defaultValue": 0.0}}], "persistence": {"preset": false, "session": true}},
+{"type": "rotarySlider", "bounds": {"left": 120.0, "top": 20.0, "width": 80.0, "height": 80.0}, "channels": [{"id": "opSessionOnly", "range": {"min": 0.0, "max": 10.0, "defaultValue": 0.0}}], "persistence": {"preset": true, "session": false}},
+{"type": "rotarySlider", "bounds": {"left": 220.0, "top": 20.0, "width": 80.0, "height": 80.0}, "channels": [{"id": "opBothScopes", "range": {"min": 0.0, "max": 10.0, "defaultValue": 0.0}}], "persistence": {"preset": true, "session": true}}
+]</Cabbage>
+<CsoundSynthesizer>
+<CsOptions>
+-n -d
+</CsOptions>
+<CsInstruments>
+ksmps = 32
+nchnls = 2
+0dbfs = 1
+
+instr 1
+    cabbageSaveState "@PRESET_PATH@"
+endin
+
+instr 2
+    cabbageLoadState "@PRESET_PATH@"
+endin
+</CsInstruments>
+<CsScore>
+i1 0 0.01
+i2 2.0 0.01
+</CsScore>
+</CsoundSynthesizer>
+
+)";
+
 } // namespace TestCsdFiles

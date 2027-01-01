@@ -12,7 +12,7 @@ instead of stalling the whole binary.
 
 | File | Cases | Tag | What it needs |
 |---|---|---|---|
-| `CabbageAppTests.cpp` | 20 | `[CabbageApp]`, `[CabbageApp][TrigStructs]`, `[CabbageAudioApp::AudioConfig]`, `[CabbageAudioApp]` | Csound + a vscabbage checkout (widget sources) |
+| `CabbageAppTests.cpp` | 22 | `[CabbageApp]`, `[CabbageApp][TrigStructs]`, `[CabbageAudioApp::AudioConfig]`, `[CabbageAudioApp]` | Csound + a vscabbage checkout (widget sources) |
 | `JsoncParsingTests.cpp` | 10 | `[JSONC]` | Csound; two cases also need vscabbage |
 | `TestCsdFiles.h` | — | — | Embedded `.csd` fixtures (no files needed at runtime) |
 | `FileBrowseStub.cpp` | — | — | Stubs the native file dialog |
@@ -65,7 +65,7 @@ Windows ARM:
 
 ---
 
-## `CabbageAppTests.cpp` — 20 cases
+## `CabbageAppTests.cpp` — 22 cases
 
 ### 1. `Basic CabbageApp construction and functionality`
 Builds an app with `--file test.csd`. Sections cover: audio-device scanning does not throw;
@@ -180,6 +180,19 @@ channel, verifies stale `populate.directories` runtime overrides are ignored, ex
 the string `cabbageSetValue` overload, and checks `cabbageSet label.text` keeps a string
 channel value in sync.
 
+### 21. `preset and session persistence scopes are independent`
+Loads `presetSessionPersistence`, whose three sliders cover
+`preset:false/session:true`, `preset:true/session:false`, and both enabled. Verifies
+preset saves exclude `preset:false` widgets, DAW session saves exclude `session:false`
+widgets, and each load scope ignores saved values and full JSON for widgets excluded in
+that scope (leaving their control channel and widget value untouched).
+
+### 22. `preset state opcodes honor persistence.preset`
+Loads `presetSessionOpcodes`, whose score calls `cabbageSaveState` and `cabbageLoadState`
+against a temporary file. Verifies the saved file excludes a `preset:false/session:true`
+widget, and that loading a file containing that widget does not restore it while
+preset-enabled widgets are restored.
+
 ---
 
 ## `JsoncParsingTests.cpp` — 10 cases
@@ -247,6 +260,8 @@ channel array.
 | `propertyRoundTrip` | `cabbageSet`/`cabbageGet` property round-trip |
 | `stateData` | `cabbageWriteStateData`/`cabbageReadStateData` session-state round-trip |
 | `stringSessionState` | string channel session restore and populate override sanitization |
+| `presetSessionPersistence` | preset vs DAW session persistence scope filtering |
+| `presetSessionOpcodes` | `cabbageSaveState`/`cabbageLoadState` preset persistence filtering |
 
 ## Adding a test
 
