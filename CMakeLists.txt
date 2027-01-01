@@ -300,6 +300,8 @@ add_compile_definitions(CABBAGE_BUILD_DATE="${CABBAGE_BUILD_DATE}")
 set(CABBAGE_OPCODE_SOURCES
     "${CMAKE_SOURCE_DIR}/src/opcodes/CabbageGetOpcodes.h"
     "${CMAKE_SOURCE_DIR}/src/opcodes/CabbageGetOpcodes.cpp"
+    "${CMAKE_SOURCE_DIR}/src/opcodes/CabbageChangedOpcodes.h"
+    "${CMAKE_SOURCE_DIR}/src/opcodes/CabbageChangedOpcodes.cpp"
     "${CMAKE_SOURCE_DIR}/src/opcodes/CabbageSetOpcodes.h"
     "${CMAKE_SOURCE_DIR}/src/opcodes/CabbageSetOpcodes.cpp"
     "${CMAKE_SOURCE_DIR}/src/opcodes/CabbageProfilerOpcodes.h"

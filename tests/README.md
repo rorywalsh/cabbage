@@ -12,7 +12,7 @@ instead of stalling the whole binary.
 
 | File | Cases | Tag | What it needs |
 |---|---|---|---|
-| `CabbageAppTests.cpp` | 22 | `[CabbageApp]`, `[CabbageApp][TrigStructs]`, `[CabbageAudioApp::AudioConfig]`, `[CabbageAudioApp]` | Csound + a vscabbage checkout (widget sources) |
+| `CabbageAppTests.cpp` | 23 | `[CabbageApp]`, `[CabbageApp][TrigStructs]`, `[CabbageAudioApp::AudioConfig]`, `[CabbageAudioApp]` | Csound + a vscabbage checkout (widget sources) |
 | `JsoncParsingTests.cpp` | 10 | `[JSONC]` | Csound; two cases also need vscabbage |
 | `TestCsdFiles.h` | — | — | Embedded `.csd` fixtures (no files needed at runtime) |
 | `FileBrowseStub.cpp` | — | — | Stubs the native file dialog |
@@ -65,7 +65,7 @@ Windows ARM:
 
 ---
 
-## `CabbageAppTests.cpp` — 22 cases
+## `CabbageAppTests.cpp` — 23 cases
 
 ### 1. `Basic CabbageApp construction and functionality`
 Builds an app with `--file test.csd`. Sections cover: audio-device scanning does not throw;
@@ -193,6 +193,13 @@ against a temporary file. Verifies the saved file excludes a `preset:false/sessi
 widget, and that loading a file containing that widget does not restore it while
 preset-enabled widgets are restored.
 
+### 23. `cabbageChanged reports channel changes without first-cycle triggers`
+Loads `changedOpcode`, which polls numeric and string channel arrays with the name/index,
+threshold-mode and empty-array variants of `cabbageChanged`. Verifies the first k-cycle
+only seeds the baseline, numeric and string changes trigger independently, threshold
+modes 0/1/2 cross correctly, the last changed channel wins when multiple change in one
+cycle, string transitions (including via empty) trigger, and outputs hold the last change.
+
 ---
 
 ## `JsoncParsingTests.cpp` — 10 cases
@@ -262,6 +269,7 @@ channel array.
 | `stringSessionState` | string channel session restore and populate override sanitization |
 | `presetSessionPersistence` | preset vs DAW session persistence scope filtering |
 | `presetSessionOpcodes` | `cabbageSaveState`/`cabbageLoadState` preset persistence filtering |
+| `changedOpcode` | `cabbageChanged` change/threshold detection and baseline semantics |
 
 ## Adding a test
 
