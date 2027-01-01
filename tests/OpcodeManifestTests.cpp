@@ -39,6 +39,9 @@ TEST_CASE("Opcode manifest reflects the registered Cabbage opcodes", "[opcodes]"
 
     bool foundKRate = false;
     bool foundIRate = false;
+    bool foundChangedName = false;
+    bool foundChangedIndex = false;
+    bool foundChangedThreshold = false;
     for (const auto &opcode : manifest["opcodes"])
     {
         REQUIRE(opcode["name"].is_string());
@@ -49,10 +52,19 @@ TEST_CASE("Opcode manifest reflects the registered Cabbage opcodes", "[opcodes]"
             foundKRate = true;
         if (opcode["name"] == "cabbageGetValue" && opcode["outypes"] == "i" && opcode["intypes"] == "S")
             foundIRate = true;
+        if (opcode["name"] == "cabbageChanged" && opcode["outypes"] == "Sk" && opcode["intypes"] == "S[]")
+            foundChangedName = true;
+        if (opcode["name"] == "cabbageChanged" && opcode["outypes"] == "kk" && opcode["intypes"] == "S[]")
+            foundChangedIndex = true;
+        if (opcode["name"] == "cabbageChanged" && opcode["outypes"] == "kk" && opcode["intypes"] == "S[]kk")
+            foundChangedThreshold = true;
     }
 
     REQUIRE(foundKRate);
     REQUIRE(foundIRate);
+    REQUIRE(foundChangedName);
+    REQUIRE(foundChangedIndex);
+    REQUIRE(foundChangedThreshold);
 
     REQUIRE(manifest["structs"].is_array());
     for (const auto &structDef : manifest["structs"])

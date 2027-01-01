@@ -797,6 +797,130 @@ i1 0 1
 
 )";
 
+const std::string changedOpcode = R"(
+<Cabbage>[
+{"type": "form", "caption": "Changed Opcode Test", "size": {"width": 460.0, "height": 260.0}, "guiMode": "queue", "pluginId": "chng"},
+{"type": "rotarySlider", "bounds": {"left": 10.0, "top": 10.0, "width": 70.0, "height": 70.0}, "channels": [{"id": "chA", "range": {"min": 0.0, "max": 10.0, "defaultValue": 1.0}}]},
+{"type": "rotarySlider", "bounds": {"left": 90.0, "top": 10.0, "width": 70.0, "height": 70.0}, "channels": [{"id": "chB", "range": {"min": 0.0, "max": 10.0, "defaultValue": 2.0}}]},
+{"type": "rotarySlider", "bounds": {"left": 170.0, "top": 10.0, "width": 70.0, "height": 70.0}, "channels": [{"id": "chC", "range": {"min": 0.0, "max": 10.0, "defaultValue": 0.0}}]},
+{"type": "textEditor", "bounds": {"left": 10.0, "top": 90.0, "width": 100.0, "height": 30.0}, "channels": [{"id": "sA", "type": "string"}]},
+{"type": "textEditor", "bounds": {"left": 120.0, "top": 90.0, "width": 100.0, "height": 30.0}, "channels": [{"id": "sB", "type": "string"}]},
+{"type": "textEditor", "bounds": {"left": 10.0, "top": 130.0, "width": 100.0, "height": 30.0}, "channels": [{"id": "resName", "type": "string"}]},
+{"type": "textEditor", "bounds": {"left": 120.0, "top": 130.0, "width": 100.0, "height": 30.0}, "channels": [{"id": "resNameLive", "type": "string"}]},
+{"type": "textEditor", "bounds": {"left": 230.0, "top": 130.0, "width": 100.0, "height": 30.0}, "channels": [{"id": "resStrName", "type": "string"}]},
+{"type": "textEditor", "bounds": {"left": 340.0, "top": 130.0, "width": 100.0, "height": 30.0}, "channels": [{"id": "resStrLive", "type": "string"}]}
+]</Cabbage>
+<CsoundSynthesizer>
+<CsOptions>
+-n -d
+</CsOptions>
+<CsInstruments>
+ksmps = 32
+nchnls = 2
+0dbfs = 1
+
+instr 1
+    SChans:S[] init 3
+    SChans[0] = "chA"
+    SChans[1] = "chB"
+    SChans[2] = "chC"
+    SStr:S[] init 2
+    SStr[0] = "sA"
+    SStr[1] = "sB"
+    SEmpty:S[] init 0
+
+    SChanged, kTrig cabbageChanged SChans
+    kIdx, kTrigIdx cabbageChanged SChans
+    SStrChanged, kStrTrig cabbageChanged SStr
+    kStrIdx, kStrTrigIdx cabbageChanged SStr
+    SEmptyName, kEmptyNameTrig cabbageChanged SEmpty
+    kEmptyIdx, kEmptyTrig cabbageChanged SEmpty
+
+    kUpIdx, kUpTrig cabbageChanged SChans, 0.5, 0
+    kDownIdx, kDownTrig cabbageChanged SChans, 0.5, 1
+    kBothIdx, kBothTrig cabbageChanged SChans, 0.5, 2
+    kDefIdx, kDefTrig cabbageChanged SChans, 0.5
+
+    kAlways init 1
+    kFirst init 1
+    kFirstErr init 0
+    if kFirst == 1 then
+        if kTrig != 0 || kTrigIdx != 0 || kStrTrig != 0 || kStrTrigIdx != 0 || kUpTrig != 0 || kDownTrig != 0 || kBothTrig != 0 || kDefTrig != 0 then
+            kFirstErr = 1
+        endif
+        kFirst = 0
+    endif
+
+    kEmptyErr init 0
+    if kEmptyNameTrig != 0 || kEmptyTrig != 0 || kEmptyIdx != 0 then
+        kEmptyErr = 1
+    endif
+
+    kNumNameCnt init 0
+    kNumIdxCnt init 0
+    kStrNameCnt init 0
+    kStrIdxCnt init 0
+    kUpCnt init 0
+    kDownCnt init 0
+    kBothCnt init 0
+    kDefCnt init 0
+    kLastIdx init 0
+    kLastStrIdx init 0
+
+    if kTrig == 1 then
+        kNumNameCnt += 1
+    endif
+    if kTrigIdx == 1 then
+        kNumIdxCnt += 1
+        kLastIdx = kIdx
+    endif
+    if kStrTrig == 1 then
+        kStrNameCnt += 1
+    endif
+    if kStrTrigIdx == 1 then
+        kStrIdxCnt += 1
+        kLastStrIdx = kStrIdx
+    endif
+    if kUpTrig == 1 then
+        kUpCnt += 1
+    endif
+    if kDownTrig == 1 then
+        kDownCnt += 1
+    endif
+    if kBothTrig == 1 then
+        kBothCnt += 1
+    endif
+    if kDefTrig == 1 then
+        kDefCnt += 1
+    endif
+
+    cabbageSetValue kTrig, "resName", SChanged
+    cabbageSetValue kAlways, "resNameLive", SChanged
+    cabbageSetValue kStrTrig, "resStrName", SStrChanged
+    cabbageSetValue kAlways, "resStrLive", SStrChanged
+
+    cabbageSetValue "resFirstErr", kFirstErr
+    cabbageSetValue "resEmptyErr", kEmptyErr
+    cabbageSetValue "resNumNameCnt", kNumNameCnt
+    cabbageSetValue "resNumIdxCnt", kNumIdxCnt
+    cabbageSetValue "resLastIdx", kLastIdx
+    cabbageSetValue "resStrNameCnt", kStrNameCnt
+    cabbageSetValue "resStrIdxCnt", kStrIdxCnt
+    cabbageSetValue "resLastStrIdx", kLastStrIdx
+    cabbageSetValue "resUpCnt", kUpCnt
+    cabbageSetValue "resDownCnt", kDownCnt
+    cabbageSetValue "resBothCnt", kBothCnt
+    cabbageSetValue "resDefCnt", kDefCnt
+endin
+
+</CsInstruments>
+<CsScore>
+i1 0 10
+</CsScore>
+</CsoundSynthesizer>
+
+)";
+
 const std::string presetSessionPersistence = R"(
 <Cabbage>[
 {"type": "form", "caption": "Preset Session Persistence", "size": {"width": 360.0, "height": 220.0}, "guiMode": "queue", "pluginId": "pper"},

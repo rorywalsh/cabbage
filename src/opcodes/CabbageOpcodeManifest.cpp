@@ -28,6 +28,7 @@
 
 #include "CabbageOpcodeManifest.h"
 #include "CabbageGetOpcodes.h"
+#include "CabbageChangedOpcodes.h"
 #include "CabbageSetOpcodes.h"
 #include "CabbageCreateOpcode.h"
 #include "CabbageStateOpcodes.h"
@@ -118,6 +119,13 @@ CabbageTrigStructStatus registerCabbageOpcodes(CSOUND *raw)
 
     csnd::plugin<CabbageWidgetHasKey>(csndCs, "cabbageHasKey", "i", "SS", csnd::thread::i);
     csnd::plugin<CabbageWidgetHasKey>(csndCs, "cabbageHasKey", "k", "SW", csnd::thread::ik);
+
+    csnd::plugin<CabbageChanged>(csndCs, "cabbageChanged", "Sk", "S[]", csnd::thread::ik);
+    csnd::plugin<CabbageChanged>(csndCs, "cabbageChanged", "Sk", "S[]k", csnd::thread::ik);
+    csnd::plugin<CabbageChanged>(csndCs, "cabbageChanged", "Sk", "S[]kk", csnd::thread::ik);
+    csnd::plugin<CabbageChangedIndex>(csndCs, "cabbageChanged", "kk", "S[]", csnd::thread::ik);
+    csnd::plugin<CabbageChangedIndex>(csndCs, "cabbageChanged", "kk", "S[]k", csnd::thread::ik);
+    csnd::plugin<CabbageChangedIndex>(csndCs, "cabbageChanged", "kk", "S[]kk", csnd::thread::ik);
 
     csnd::plugin<CabbageJsonGetString>(csndCs, "cabbageJsonGet", "S", "SS", csnd::thread::i);
     csnd::plugin<CabbageJsonGetString>(csndCs, "cabbageJsonGet", "S", "SS", csnd::thread::k);

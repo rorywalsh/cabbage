@@ -2199,6 +2199,207 @@ TEST_CASE("preset state opcodes honor persistence.preset", "[CabbageApp]")
     std::filesystem::remove(presetPath);
 }
 
+//==============================================================================
+// TEST: cabbageChanged reports numeric/string changes, threshold crossings and
+// indices, seeds its baseline without firing on the first k-cycle, and keeps
+// independent state per opcode instance.
+//==============================================================================
+TEST_CASE("cabbageChanged reports channel changes without first-cycle triggers", "[CabbageApp]")
+{
+    ensureValidSettingsFileExists();
+
+    const char* args[] = {"CabbageApp"};
+    auto app = std::make_unique<CabbageAudioApp>(1, const_cast<char**>(args));
+    REQUIRE(app != nullptr);
+
+    int nOutputChannels = 2;
+    int nBufferFrames = 512;
+    float** buffer = new float*[nOutputChannels];
+    for (unsigned int ch = 0; ch < nOutputChannels; ++ch)
+    {
+        buffer[ch] = new float[nBufferFrames];
+        memset(buffer[ch], 0, nBufferFrames * sizeof(float));
+    }
+
+    std::filesystem::path tempPath = std::filesystem::temp_directory_path() /
+                                     ("test_changedOpcode_" + std::to_string(std::time(nullptr)) + ".csd");
+    {
+        std::ofstream tempFile(tempPath);
+        tempFile << TestCsdFiles::changedOpcode;
+    }
+
+    app->setCsoundFile(tempPath.string());
+    REQUIRE(std::filesystem::exists(tempPath));
+
+    app->initialiseCabbage();
+    requireWidgetsResolved(app.get(), 10);
+    REQUIRE(app->processor != nullptr);
+    app->processor->setCabbageIsReady();
+
+    auto& engine = app->processor->getCabbageEngine();
+    std::vector<std::pair<std::string, double>> captured;
+    app->processor->hostCallback = [&](CabbageOpcodeData data) {
+        try
+        {
+            if (data.cabbageJson.contains("value") && data.cabbageJson["value"].is_number())
+                captured.emplace_back(data.channel, data.cabbageJson["value"].get<double>());
+        }
+        catch (...)
+        {
+        }
+        app->hostCallback(data);
+    };
+
+    auto numFor = [&](const std::string& channel) -> double {
+        for (auto it = captured.rbegin(); it != captured.rend(); ++it)
+        {
+            if (it->first == channel)
+                return it->second;
+        }
+        return 0.0;
+    };
+    auto stringFor = [&](const std::string& channel) -> std::string {
+        std::vector<char> value(512, '\0');
+        engine.getCsound()->GetStringChannel(channel.c_str(), value.data());
+        return std::string(value.data());
+    };
+    auto processBlocks = [&](int blocks) {
+        for (int i = 0; i < blocks; ++i)
+        {
+            app->processor->process(buffer, buffer, nBufferFrames);
+            app->onIdle();
+            // The processor's idle thread drains opcode updates (~60 Hz);
+            // leave enough time for the captured counters to settle.
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        }
+    };
+
+    engine.setControlChannel("chA", 1.0f);
+    engine.setControlChannel("chB", 2.0f);
+    engine.setControlChannel("chC", 0.0f);
+    engine.setStringChannel("sA", "alpha");
+    engine.setStringChannel("sB", "beta");
+    REQUIRE(stringFor("sA") == "alpha");
+    REQUIRE(stringFor("sB") == "beta");
+
+    // Seed the baseline: initial non-zero/non-empty values must not trigger.
+    processBlocks(2);
+    CHECK(numFor("resFirstErr") == 0.0);
+    CHECK(numFor("resEmptyErr") == 0.0);
+    CHECK(numFor("resNumNameCnt") == 0.0);
+    CHECK(numFor("resNumIdxCnt") == 0.0);
+    CHECK(numFor("resStrNameCnt") == 0.0);
+    CHECK(numFor("resStrIdxCnt") == 0.0);
+    CHECK(numFor("resUpCnt") == 0.0);
+    CHECK(numFor("resDownCnt") == 0.0);
+    CHECK(numFor("resBothCnt") == 0.0);
+    CHECK(numFor("resDefCnt") == 0.0);
+
+    // Plain numeric change, both output variants trigger independently.
+    engine.setControlChannel("chA", 1.5f);
+    processBlocks(2);
+    CHECK(numFor("resNumNameCnt") == 1.0);
+    CHECK(numFor("resNumIdxCnt") == 1.0);
+    CHECK(numFor("resLastIdx") == 0.0);
+    CHECK(numFor("resUpCnt") == 0.0);
+    CHECK(numFor("resDownCnt") == 0.0);
+    CHECK(numFor("resBothCnt") == 0.0);
+    CHECK(numFor("resDefCnt") == 0.0);
+    CHECK(stringFor("resName") == "chA");
+
+    // Downward threshold crossing (1.5 -> 0.4 around 0.5).
+    engine.setControlChannel("chA", 0.4f);
+    processBlocks(2);
+    CHECK(numFor("resNumNameCnt") == 2.0);
+    CHECK(numFor("resNumIdxCnt") == 2.0);
+    CHECK(numFor("resLastIdx") == 0.0);
+    CHECK(numFor("resUpCnt") == 0.0);
+    CHECK(numFor("resDownCnt") == 1.0);
+    CHECK(numFor("resBothCnt") == 1.0);
+    CHECK(numFor("resDefCnt") == 1.0);
+
+    // Downward crossing on chB (index 1).
+    engine.setControlChannel("chB", 0.2f);
+    processBlocks(2);
+    CHECK(numFor("resNumNameCnt") == 3.0);
+    CHECK(numFor("resLastIdx") == 1.0);
+    CHECK(numFor("resDownCnt") == 2.0);
+    CHECK(numFor("resBothCnt") == 2.0);
+    CHECK(numFor("resDefCnt") == 2.0);
+
+    // Upward crossing on chB.
+    engine.setControlChannel("chB", 0.8f);
+    processBlocks(2);
+    CHECK(numFor("resNumNameCnt") == 4.0);
+    CHECK(numFor("resLastIdx") == 1.0);
+    CHECK(numFor("resUpCnt") == 1.0);
+    CHECK(numFor("resDownCnt") == 2.0);
+    CHECK(numFor("resBothCnt") == 3.0);
+    CHECK(numFor("resDefCnt") == 3.0);
+
+    // Upward crossing from zero on chC (index 2).
+    engine.setControlChannel("chC", 0.7f);
+    processBlocks(2);
+    CHECK(numFor("resNumNameCnt") == 5.0);
+    CHECK(numFor("resLastIdx") == 2.0);
+    CHECK(numFor("resUpCnt") == 2.0);
+    CHECK(numFor("resBothCnt") == 4.0);
+    CHECK(numFor("resDefCnt") == 4.0);
+
+    // Two changes in one cycle produce one trigger for the last changed channel.
+    engine.setControlChannel("chA", 0.9f);
+    engine.setControlChannel("chB", 0.1f);
+    processBlocks(2);
+    CHECK(numFor("resNumNameCnt") == 6.0);
+    CHECK(numFor("resNumIdxCnt") == 6.0);
+    CHECK(numFor("resLastIdx") == 1.0);
+    CHECK(numFor("resUpCnt") == 3.0);
+    CHECK(numFor("resDownCnt") == 3.0);
+    // One trigger per k-cycle: both channels changed, but only one event is
+    // reported (the last changed channel).
+    CHECK(numFor("resBothCnt") == 5.0);
+    CHECK(numFor("resDefCnt") == 5.0);
+    CHECK(stringFor("resName") == "chB");
+
+    // String channels: value change, value -> empty, empty -> new value.
+    engine.setStringChannel("sA", "gamma");
+    processBlocks(2);
+    CHECK(numFor("resStrNameCnt") == 1.0);
+    CHECK(numFor("resStrIdxCnt") == 1.0);
+    CHECK(numFor("resLastStrIdx") == 0.0);
+    CHECK(stringFor("resStrName") == "sA");
+
+    engine.setStringChannel("sB", "");
+    processBlocks(2);
+    CHECK(numFor("resStrNameCnt") == 2.0);
+    CHECK(numFor("resLastStrIdx") == 1.0);
+
+    engine.setStringChannel("sB", "delta");
+    processBlocks(2);
+    CHECK(numFor("resStrNameCnt") == 3.0);
+    CHECK(numFor("resStrIdxCnt") == 3.0);
+    CHECK(numFor("resLastStrIdx") == 1.0);
+    CHECK(stringFor("resStrName") == "sB");
+
+    // Outputs hold the last changed channel across no-change cycles.
+    processBlocks(2);
+    CHECK(numFor("resNumNameCnt") == 6.0);
+    CHECK(numFor("resStrNameCnt") == 3.0);
+    CHECK(stringFor("resNameLive") == "chB");
+    CHECK(stringFor("resStrLive") == "sB");
+    CHECK(numFor("resFirstErr") == 0.0);
+    CHECK(numFor("resEmptyErr") == 0.0);
+
+    app->addMessageToQueue(CabbageAudioApp::CommandType::StopAudio);
+    app->onIdle();
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    for (unsigned int ch = 0; ch < nOutputChannels; ++ch)
+        delete[] buffer[ch];
+    delete[] buffer;
+    std::filesystem::remove(tempPath);
+}
+
 void ensureValidSettingsFileExists() {
     std::string settingsPath = cabbage::File::getSettingsFile();
     if(std::filesystem::exists(settingsPath))
