@@ -57,6 +57,28 @@ void appendCsdDirectoryToSearchPaths(Csound& csound, const std::string& csdFile)
         }
     }
 }
+
+// Preset files (cabbageSaveState/cabbageLoadState) use persistence.preset;
+// DAW session/project state uses persistence.session.
+bool shouldPersistWidget(const nlohmann::json& widget, bool isPresetScope)
+{
+    bool shouldInclude = true;
+    if (widget.contains("persistence") && widget["persistence"].is_object())
+    {
+        const auto& persistence = widget["persistence"];
+        const char* key = isPresetScope ? "preset" : "session";
+        if (persistence.contains(key) && persistence[key].is_boolean())
+        {
+            shouldInclude = persistence[key].get<bool>();
+        }
+    }
+    // Legacy support: fall back to presetIgnore if persistence object doesn't exist
+    else if (widget.contains("presetIgnore") && widget["presetIgnore"].is_boolean())
+    {
+        shouldInclude = !widget["presetIgnore"].get<bool>();
+    }
+    return shouldInclude;
+}
 }
 
 Engine::Engine(CabbageProcessor &p)
@@ -1520,37 +1542,8 @@ nlohmann::json Engine::saveWidgetJsonData(bool isPresetSave)
     {
         if (widget.is_object())
         {
-            // Check persistence settings based on save type
-            bool shouldInclude = true;
-            if (widget.contains("persistence") && widget["persistence"].is_object())
-            {
-                const auto& persistence = widget["persistence"];
-
-                if (isPresetSave)
-                {
-                    // For preset saves (DAW), check persistence.preset
-                    if (persistence.contains("preset") && persistence["preset"].is_boolean())
-                    {
-                        shouldInclude = persistence["preset"].get<bool>();
-                    }
-                }
-                else
-                {
-                    // For session saves (opcode), check persistence.session
-                    if (persistence.contains("session") && persistence["session"].is_boolean())
-                    {
-                        shouldInclude = persistence["session"].get<bool>();
-                    }
-                }
-            }
-            // Legacy support: fall back to presetIgnore if persistence object doesn't exist
-            else if (widget.contains("presetIgnore") && widget["presetIgnore"].is_boolean())
-            {
-                shouldInclude = !widget["presetIgnore"].get<bool>();
-            }
-
-            // Only add widget if it should be included
-            if (shouldInclude)
+            // Only add widget if it should be included in this persistence scope
+            if (shouldPersistWidget(widget, isPresetSave))
             {
                 // Update channel range values from Csound channels before saving
                 if (widget.contains("channels") && widget["channels"].is_array())
@@ -1639,7 +1632,9 @@ nlohmann::json Engine::saveWidgetJsonData(bool isPresetSave)
     return state;
 }
 
-nlohmann::json Engine::saveWidgetChannelData(const std::unordered_set<std::string>& fullJsonIds, bool allChannelDataOnly)
+nlohmann::json Engine::saveWidgetChannelData(const std::unordered_set<std::string>& fullJsonIds,
+                                             bool allChannelDataOnly,
+                                             bool isPresetSave)
 {
     std::vector<nlohmann::json> widgetsCopy;
     {
@@ -1655,20 +1650,7 @@ nlohmann::json Engine::saveWidgetChannelData(const std::unordered_set<std::strin
         if (!widget.is_object())
             continue;
 
-        // Check persistence.session (same as existing opcode save behaviour)
-        bool shouldInclude = true;
-        if (widget.contains("persistence") && widget["persistence"].is_object())
-        {
-            const auto& persistence = widget["persistence"];
-            if (persistence.contains("session") && persistence["session"].is_boolean())
-                shouldInclude = persistence["session"].get<bool>();
-        }
-        else if (widget.contains("presetIgnore") && widget["presetIgnore"].is_boolean())
-        {
-            shouldInclude = !widget["presetIgnore"].get<bool>();
-        }
-
-        if (!shouldInclude)
+        if (!shouldPersistWidget(widget, isPresetSave))
             continue;
 
         // Determine widget match ID: top-level "id" if present, else first channel id
@@ -1736,8 +1718,8 @@ nlohmann::json Engine::saveWidgetChannelData(const std::unordered_set<std::strin
 nlohmann::json Engine::saveSessionState()
 {
     // Channel values only — the CSD remains the source of truth for layout,
-    // labels, style, etc.
-    auto state = saveWidgetChannelData({}, true);
+    // labels, style, etc. DAW session state uses persistence.session.
+    auto state = saveWidgetChannelData({}, true, false);
 
     // Runtime property overrides applied via cabbageSet. These are the only
     // widget properties that should survive a reload, since they were mutated
@@ -1851,6 +1833,35 @@ void Engine::loadWidgetState(const nlohmann::json &state, bool isPresetLoad)
         return;
     }
     
+    // Snapshot which live widgets allow restore in this scope so excluded
+    // widgets are skipped entirely (including their widget JSON).
+    std::unordered_map<std::string, bool> livePersistence;
+    {
+        std::lock_guard<std::mutex> lock(widgetsMutex);
+        for (const auto& widget : widgets)
+        {
+            if (!widget.is_object())
+                continue;
+
+            std::string widgetId;
+            if (widget.contains("id") && widget["id"].is_string())
+                widgetId = cabbage::Parser::removeQuotes(widget["id"]);
+
+            std::string firstChannelId;
+            if (widget.contains("channels") && widget["channels"].is_array() &&
+                !widget["channels"].empty())
+            {
+                const auto& ch0 = widget["channels"][0];
+                if (ch0.is_object() && ch0.contains("id") && ch0["id"].is_string())
+                    firstChannelId = cabbage::Parser::removeQuotes(ch0["id"]);
+            }
+
+            const std::string matchId = widgetId.empty() ? firstChannelId : widgetId;
+            if (!matchId.empty())
+                livePersistence[matchId] = shouldPersistWidget(widget, isPresetLoad);
+        }
+    }
+
     // Instead of replacing widgets, we'll merge the channel values from the loaded state.
     // Full-JSON entries (those with a "type" key) also have all their properties merged back.
     std::unordered_map<std::string, std::unordered_map<std::string, double>> channelUpdates;
@@ -1877,6 +1888,11 @@ void Engine::loadWidgetState(const nlohmann::json &state, bool isPresetLoad)
                     firstChannelId = cabbage::Parser::removeQuotes(ch0["id"]);
             }
             const std::string matchId = widgetId.empty() ? firstChannelId : widgetId;
+
+            // Excluded widgets ignore saved values/full JSON in this scope.
+            auto persistenceIt = livePersistence.find(matchId);
+            if (persistenceIt != livePersistence.end() && !persistenceIt->second)
+                continue;
 
             // Full-JSON entry: has a "type" field
             if (savedWidget.contains("type") && !matchId.empty())
@@ -2057,29 +2073,7 @@ void Engine::loadWidgetState(const nlohmann::json &state, bool isPresetLoad)
     
     for (const auto &widget : widgetsCopy)
     {
-        // Skip widgets excluded from restore based on persistence settings
-        bool shouldInclude = true;
-        if (widget.contains("persistence") && widget["persistence"].is_object())
-        {
-            const auto &persistence = widget["persistence"];
-            if (isPresetLoad)
-            {
-                // For preset loads, check persistence.preset
-                if (persistence.contains("preset") && persistence["preset"].is_boolean())
-                    shouldInclude = persistence["preset"].get<bool>();
-            }
-            else
-            {
-                // For session loads, check persistence.session
-                if (persistence.contains("session") && persistence["session"].is_boolean())
-                    shouldInclude = persistence["session"].get<bool>();
-            }
-        }
-        else if (widget.contains("presetIgnore") && widget["presetIgnore"].is_boolean())
-        {
-            shouldInclude = !widget["presetIgnore"].get<bool>();
-        }
-        if (!shouldInclude)
+        if (!shouldPersistWidget(widget, isPresetLoad))
             continue;
 
         if (widget.contains("channels") && widget["channels"].is_array())
@@ -2148,31 +2142,9 @@ void Engine::loadWidgetState(const nlohmann::json &state, bool isPresetLoad)
     
     int widgetCount = 0;
     for (const auto &widget : widgetsCopy) {
-        // Skip widgets excluded from restore based on persistence settings
-        bool shouldInclude = true;
-        if (widget.contains("persistence") && widget["persistence"].is_object())
-        {
-            const auto &persistence = widget["persistence"];
-            if (isPresetLoad)
-            {
-                // For preset loads, check persistence.preset
-                if (persistence.contains("preset") && persistence["preset"].is_boolean())
-                    shouldInclude = persistence["preset"].get<bool>();
-            }
-            else
-            {
-                // For session loads, check persistence.session
-                if (persistence.contains("session") && persistence["session"].is_boolean())
-                    shouldInclude = persistence["session"].get<bool>();
-            }
-        }
-        else if (widget.contains("presetIgnore") && widget["presetIgnore"].is_boolean())
-        {
-            shouldInclude = !widget["presetIgnore"].get<bool>();
-        }
-        if (!shouldInclude)
+        if (!shouldPersistWidget(widget, isPresetLoad))
             continue;
-        
+
         std::string channelId;
         if (widget.contains("id") && widget["id"].is_string()) {
             channelId = widget["id"].get<std::string>();

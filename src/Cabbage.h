@@ -233,12 +233,17 @@ class Engine
     //=====================================================================================
     
     // Save complete widget JSON data to state
-    // isPresetSave: true for DAW preset saves (checks persistence.preset), false for session saves (checks persistence.session)
+    // isPresetSave: true for preset files (cabbageSaveState, checks persistence.preset),
+    // false for DAW session state (checks persistence.session)
     nlohmann::json saveWidgetJsonData(bool isPresetSave = true);
 
     // Save widget channel data (id + channels array with range.value) for compact state storage
     // Widgets in fullJsonIds get full JSON; others get channel data only. If allChannelDataOnly=true, all get channel data.
-    nlohmann::json saveWidgetChannelData(const std::unordered_set<std::string>& fullJsonIds, bool allChannelDataOnly);
+    // isPresetSave: true for preset files (cabbageSaveState, checks persistence.preset),
+    // false for DAW session state (checks persistence.session)
+    nlohmann::json saveWidgetChannelData(const std::unordered_set<std::string>& fullJsonIds,
+                                         bool allChannelDataOnly,
+                                         bool isPresetSave);
 
     // Save DAW session state: channel values + runtime property overrides. This
     // deliberately omits full widget JSON so CSD edits (layout, labels, style)
@@ -246,7 +251,8 @@ class Engine
     nlohmann::json saveSessionState();
 
     // Load complete widget state from JSON and update all systems
-    // isPresetLoad: true for DAW preset loads (checks persistence.preset), false for session loads (checks persistence.session)
+    // isPresetLoad: true for preset files (cabbageLoadState, checks persistence.preset),
+    // false for DAW session state (checks persistence.session)
     void loadWidgetState(const nlohmann::json &state, bool isPresetLoad = true);
 
     // Generic JSON state data saved in the DAW session state by

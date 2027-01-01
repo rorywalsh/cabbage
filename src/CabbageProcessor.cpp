@@ -1860,7 +1860,8 @@ void CabbageProcessor::updateUI()
 //========================================================================================
 nlohmann::json CabbageProcessor::savePluginState()
 {
-    // Save channel values + runtime property overrides (not full widget JSON).
+    // Save DAW session state: channel values + runtime property overrides
+    // (not full widget JSON). DAW session state uses persistence.session.
     // The CSD is the source of truth for layout/visuals, so re-exported GUI
     // edits are picked up on reload while runtime cabbageSet mutations survive.
     return cabbage.saveSessionState();
