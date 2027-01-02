@@ -248,10 +248,10 @@ int CabbageGetMYFLT::getIdentifier(int /*init*/)
     if (in_count() == 2)
     {
         CabbageOpcodeData data = getIdentData(csound, inargs, true, 0, 1);
-        const auto widgetOpt = hostData->getWidgetCopyById(data.channel);
-        if (widgetOpt.has_value())
+        const auto valOpt = hostData->getWidgetPropertyCopy(data.channel, data.identifier);
+        if (valOpt.has_value())
         {
-            auto val = getJsonValue(*widgetOpt, data.identifier);
+            auto val = *valOpt;
             if (val.is_null())
             {
                 csound->message("cabbageGet: property '" + data.identifier + "' not found on channel '" + data.channel + "'");
@@ -275,8 +275,7 @@ int CabbageGetMYFLT::getIdentifier(int /*init*/)
         // if only a channel string is passed in, then get the current value of that channel
         // this is basically the same as the chnget opcode
         CabbageOpcodeData data = getIdentData(csound, inargs, true, 0, 0);
-        const auto widgetOpt = hostData->getWidgetCopyById(data.channel);
-        if (widgetOpt.has_value())
+        if (hostData->hasWidget(data.channel))
         {
             if (csound->get_csound()->GetChannelPtr(csound->get_csound(), (void **)&value, inargs.str_data(0).data,
                                                     CSOUND_CONTROL_CHANNEL | CSOUND_OUTPUT_CHANNEL) ==
@@ -301,10 +300,10 @@ int CabbageGetString::getIdentifier(int /*init*/)
     if (in_count() == 2) // irate version
     {
         CabbageOpcodeData data = getIdentData(csound, inargs, true, 0, 1);
-        const auto widgetOpt = hostData->getWidgetCopyById(data.channel);
-        if (widgetOpt.has_value())
+        const auto valOpt = hostData->getWidgetPropertyCopy(data.channel, data.identifier);
+        if (valOpt.has_value())
         {
-            auto val = getJsonValue(*widgetOpt, data.identifier);
+            auto val = *valOpt;
             if (val.is_null())
             {
                 csound->message("cabbageGet: property '" + data.identifier + "' not found on channel '" + data.channel + "'");
@@ -337,10 +336,10 @@ int CabbageGetStringArray::getIdentifier(int /*init*/)
     if (in_count() == 2) // irate version
     {
         CabbageOpcodeData data = getIdentData(csound, inargs, true, 0, 1);
-        const auto widgetOpt = hostData->getWidgetCopyById(data.channel);
-        if (widgetOpt.has_value())
+        const auto valOpt = hostData->getWidgetPropertyCopy(data.channel, data.identifier);
+        if (valOpt.has_value())
         {
-            auto val = getJsonValue(*widgetOpt, data.identifier);
+            auto val = *valOpt;
             if (val.is_null())
             {
                 csound->message("cabbageGet: property '" + data.identifier + "' not found on channel '" + data.channel + "'");
@@ -386,10 +385,10 @@ int CabbageGetStringWithTrigger::getIdentifier(int /*init*/)
     if (in_count() == 2)
     {
         CabbageOpcodeData data = getIdentData(csound, inargs, true, 0, 1);
-        const auto widgetOpt = hostData->getWidgetCopyById(data.channel);
-        if (widgetOpt.has_value())
+        const auto valOpt = hostData->getWidgetPropertyCopy(data.channel, data.identifier);
+        if (valOpt.has_value())
         {
-            auto val = getJsonValue(*widgetOpt, data.identifier);
+            auto val = *valOpt;
             if (val.is_null())
             {
                 csound->message("cabbageGet: property '" + data.identifier + "' not found on channel '" + data.channel + "'");
@@ -423,10 +422,10 @@ int CabbageGetStringStruct::getIdentifier(int /*init*/)
     if (in_count() == 2)
     {
         CabbageOpcodeData data = getIdentData(csound, inargs, true, 0, 1);
-        const auto widgetOpt = hostData->getWidgetCopyById(data.channel);
-        if (widgetOpt.has_value())
+        const auto valOpt = hostData->getWidgetPropertyCopy(data.channel, data.identifier);
+        if (valOpt.has_value())
         {
-            auto val = getJsonValue(*widgetOpt, data.identifier);
+            auto val = *valOpt;
             if (val.is_null())
             {
                 csound->message("cabbageGet: property '" + data.identifier + "' not found on channel '" + data.channel + "'");
@@ -468,25 +467,9 @@ int CabbageWidgetHasKey::check()
         return IS_OK;
 
     CabbageOpcodeData data = getIdentData(csound, inargs, true, 0, 1);
-    const auto widgetOpt = hostData->getWidgetCopyById(data.channel);
-    if (widgetOpt.has_value())
-    {
-        // Traverse dot-notation path to check existence
-        auto keys = split(data.identifier, '.');
-        const nlohmann::json *current = &(*widgetOpt);
-        bool found = true;
-        for (const auto &key : keys)
-        {
-            if (current->contains(key))
-                current = &(*current)[key];
-            else
-            {
-                found = false;
-                break;
-            }
-        }
-        outargs[0] = found ? 1 : 0;
-    }
+    const auto foundOpt = hostData->widgetHasProperty(data.channel, data.identifier);
+    if (foundOpt.has_value())
+        outargs[0] = *foundOpt ? 1.0 : 0.0;
 
     return IS_OK;
 }

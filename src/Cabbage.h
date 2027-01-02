@@ -133,6 +133,17 @@ class Engine
     // Thread-safe version that returns a copy
     std::optional<nlohmann::json> getWidgetCopyById(const std::string &channel);
 
+    // Thread-safe check whether a widget channel exists
+    bool hasWidget(const std::string &channel) const;
+
+    // Thread-safe property access: returns nullopt only when the widget does
+    // not exist; a missing property is returned as JSON null. Only the leaf
+    // property value is copied, never the whole widget JSON.
+    std::optional<nlohmann::json> getWidgetPropertyCopy(const std::string &channel,
+                                                        const std::string &identifier) const;
+    std::optional<bool> widgetHasProperty(const std::string &channel,
+                                          const std::string &identifier) const;
+
     // Ensure every widget channel exists with the correct Csound type. Called
     // on every engine start/re-init before state restoration.
     void ensureWidgetChannels();
@@ -312,6 +323,7 @@ class Engine
     // Helper function that handles the actual searching (internal use only)
     std::optional<std::reference_wrapper<nlohmann::json>> findWidgetInArray(nlohmann::json &jsonArray,
                                                                             const std::string &channel);
+    const nlohmann::json *findWidgetByIdUnlocked(const std::string &channel) const;
 
     // Legacy method - returns reference wrapper (internal use only, prefer getWidgetCopyById or updateWidget)
     std::optional<std::reference_wrapper<nlohmann::json>> getWidgetFromId(std::vector<nlohmann::json> &widgets,
