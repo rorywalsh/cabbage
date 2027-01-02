@@ -132,7 +132,40 @@ int processCabbageChanged(csnd::Plugin<2, 3>& op, const void* instance, bool ret
         if (channelName.empty())
             continue;
 
+        // Query the channel type without creating a missing channel. This
+        // observer opcode must never claim an uncreated string channel as a
+        // numeric control channel.
+        const CS_TYPE* varType = csoundGetChannelVarType(rawCsound, channelName.c_str());
+        if (varType == nullptr)
+            continue;
+
         seen.insert(channelName);
+
+        if (varType->varTypeName != nullptr && std::strcmp(varType->varTypeName, "S") == 0)
+        {
+            STRINGDAT* stringPtr = nullptr;
+            if (rawCsound->GetChannelPtr(rawCsound, reinterpret_cast<void**>(&stringPtr), channelName.c_str(),
+                                         CSOUND_STRING_CHANNEL | CSOUND_OUTPUT_CHANNEL) == CSOUND_SUCCESS &&
+                stringPtr != nullptr)
+            {
+                const std::string current = stringDataToString(*stringPtr);
+                const auto it = state.channels.find(channelName);
+                bool channelChanged = false;
+                if (hadBaseline && it != state.channels.end())
+                {
+                    channelChanged = !it->second.isString || it->second.text != current;
+                }
+
+                state.channels[channelName] = ChannelSnapshot{true, 0.0, current};
+                if (channelChanged)
+                {
+                    changed = true;
+                    changedName = channelName;
+                    changedIndex = i;
+                }
+            }
+            continue;
+        }
 
         cs_float* controlPtr = nullptr;
         if (rawCsound->GetChannelPtr(rawCsound, reinterpret_cast<void**>(&controlPtr), channelName.c_str(),
@@ -151,29 +184,6 @@ int processCabbageChanged(csnd::Plugin<2, 3>& op, const void* instance, bool ret
             }
 
             state.channels[channelName] = ChannelSnapshot{false, current, {}};
-            if (channelChanged)
-            {
-                changed = true;
-                changedName = channelName;
-                changedIndex = i;
-            }
-            continue;
-        }
-
-        STRINGDAT* stringPtr = nullptr;
-        if (rawCsound->GetChannelPtr(rawCsound, reinterpret_cast<void**>(&stringPtr), channelName.c_str(),
-                                     CSOUND_STRING_CHANNEL | CSOUND_OUTPUT_CHANNEL) == CSOUND_SUCCESS &&
-            stringPtr != nullptr)
-        {
-            const std::string current = stringDataToString(*stringPtr);
-            const auto it = state.channels.find(channelName);
-            bool channelChanged = false;
-            if (hadBaseline && it != state.channels.end())
-            {
-                channelChanged = !it->second.isString || it->second.text != current;
-            }
-
-            state.channels[channelName] = ChannelSnapshot{true, 0.0, current};
             if (channelChanged)
             {
                 changed = true;

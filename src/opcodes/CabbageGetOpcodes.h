@@ -83,8 +83,8 @@ struct CabbageGetValueStringWithTrigger : csnd::Plugin<2, 1>
 // res:CabbageNumTrig cabbageGetValue "channel"
 // Struct overload of the kk trigger form: res.val/res.trig replace kVal/kTrig.
 // NOTE: stateless by necessity (see CabbageJsonOpcodes.h): trigger history
-// lives in the shared numeric checkTriggerChanged memo, keyed by channel,
-// so this form is safe inside k-rate loops over multiple channels.
+// lives in the Engine-owned numeric trigger memo, keyed by channel, so this
+// form is safe inside k-rate loops over multiple channels.
 struct CabbageGetValueStruct : csnd::Plugin<1, 1>
 {
     int init()
@@ -97,10 +97,10 @@ struct CabbageGetValueStruct : csnd::Plugin<1, 1>
 
 // res:CabbageStrTrig cabbageGetValue "channel"
 // Struct overload of the Sk trigger form. Trigger history lives in the
-// shared checkTriggerChanged memo, keyed by channel — the same memo the Sk
-// form uses, so both agree edge-for-edge (safe in k-rate loops). First
-// sight of a non-empty string fires, matching the cabbageGet Sk convention;
-// an empty channel stays silent.
+// Engine-owned trigger memo, keyed by channel — the same memo the Sk form
+// uses, so both agree edge-for-edge (safe in k-rate loops). First sight of a
+// non-empty string fires, matching the cabbageGet Sk convention; an empty
+// channel stays silent.
 struct CabbageGetValueStringStruct : csnd::Plugin<1, 1>
 {
     int kperf();
@@ -131,14 +131,14 @@ struct CabbageGetStringArray : csnd::Plugin<1, 2>, CabbageOpcodes<2>
 struct CabbageGetStringWithTrigger : csnd::Plugin<2, 2>, CabbageOpcodes<2>
 {
     // NOTE: stateless by necessity (see CabbageJsonOpcodes.h): trigger
-    // history lives in the shared checkTriggerChanged memo, keyed by
-    // channel + identifier.
+    // history lives in the Engine-owned TriggerMemo, keyed by channel +
+    // identifier.
     int kperf() { return getIdentifier(CabbageOpcodeData::PassType::Perf); };
     int getIdentifier(int init);
 };
 
 // res:CabbageStrTrig cabbageGet "channel", "identifier"
-// Struct overload of the Sk trigger form; shares the same trigger memo.
+// Struct overload of the Sk trigger form; shares the same Engine trigger memo.
 struct CabbageGetStringStruct : csnd::Plugin<1, 2>, CabbageOpcodes<2>
 {
     int kperf() { return getIdentifier(CabbageOpcodeData::PassType::Perf); };

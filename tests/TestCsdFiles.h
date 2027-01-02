@@ -835,6 +835,10 @@ instr 1
     kStrIdx, kStrTrigIdx cabbageChanged SStr
     SEmptyName, kEmptyNameTrig cabbageChanged SEmpty
     kEmptyIdx, kEmptyTrig cabbageChanged SEmpty
+    SMissing:S[] init 1
+    SMissing[0] = "neverCreated"
+    SMissingName, kMissingNameTrig cabbageChanged SMissing
+    kMissingIdx, kMissingTrig cabbageChanged SMissing
 
     kUpIdx, kUpTrig cabbageChanged SChans, 0.5, 0
     kDownIdx, kDownTrig cabbageChanged SChans, 0.5, 1
@@ -911,6 +915,86 @@ instr 1
     cabbageSetValue "resDownCnt", kDownCnt
     cabbageSetValue "resBothCnt", kBothCnt
     cabbageSetValue "resDefCnt", kDefCnt
+endin
+
+</CsInstruments>
+<CsScore>
+i1 0 10
+</CsScore>
+</CsoundSynthesizer>
+
+)";
+
+const std::string instanceTriggerMemo = R"(
+<Cabbage>[
+{"type": "form", "caption": "Instance Trigger Memo", "size": {"width": 360.0, "height": 220.0}, "guiMode": "queue", "pluginId": "itrm"},
+{"type": "textEditor", "bounds": {"left": 10.0, "top": 10.0, "width": 200.0, "height": 30.0}, "channels": [{"id": "sharedText", "type": "string"}], "label": {"text": "Display"}},
+{"type": "rotarySlider", "bounds": {"left": 220.0, "top": 10.0, "width": 70.0, "height": 70.0}, "channels": [{"id": "sharedNum", "range": {"min": 0.0, "max": 10.0, "defaultValue": 0.0}}]},
+{"type": "label", "bounds": {"left": 10.0, "top": 90.0, "width": 200.0, "height": 30.0}, "channels": [{"id": "sharedLabel"}], "label": {"text": "initial"}}
+]</Cabbage>
+<CsoundSynthesizer>
+<CsOptions>
+-n -d
+</CsOptions>
+<CsInstruments>
+ksmps = 32
+nchnls = 2
+0dbfs = 1
+
+instr 1
+    SVal, kStrTrig cabbageGetValue "sharedText"
+    kVal, kNumTrig cabbageGetValue "sharedNum"
+    SLabel, kPropTrig cabbageGet "sharedLabel", "label.text"
+    kHas cabbageHasKey "sharedLabel", "label.text"
+
+    kStrCnt init 0
+    kNumCnt init 0
+    kPropCnt init 0
+    if kStrTrig == 1 then
+        kStrCnt += 1
+    endif
+    if kNumTrig == 1 then
+        kNumCnt += 1
+    endif
+    if kPropTrig == 1 then
+        kPropCnt += 1
+    endif
+
+    cabbageSetValue "resStrTrigCount", kStrCnt
+    cabbageSetValue "resNumTrigCount", kNumCnt
+    cabbageSetValue "resPropTrigCount", kPropCnt
+    cabbageSetValue "resHasLabelKey", kHas
+endin
+
+</CsInstruments>
+<CsScore>
+i1 0 10
+</CsScore>
+</CsoundSynthesizer>
+
+)";
+
+const std::string sampleRateStringChannel = R"(
+<Cabbage>[
+{"type": "form", "caption": "Sample Rate String Channel", "size": {"width": 360.0, "height": 180.0}, "guiMode": "queue", "pluginId": "srsc"},
+{"type": "comboBox", "bounds": {"left": 10.0, "top": 10.0, "width": 180.0, "height": 30.0}, "channels": [{"id": "choice", "type": "string"}], "items": ["Preset A", "Preset B"]}
+]</Cabbage>
+<CsoundSynthesizer>
+<CsOptions>
+-n -d
+</CsOptions>
+<CsInstruments>
+ksmps = 32
+nchnls = 2
+0dbfs = 1
+
+instr 1
+    SVal, kTrig cabbageGetValue "choice"
+    kCount init 0
+    if kTrig == 1 then
+        kCount += 1
+    endif
+    cabbageSetValue "choiceTrigCount", kCount
 endin
 
 </CsInstruments>

@@ -2286,6 +2286,7 @@ TEST_CASE("cabbageChanged reports channel changes without first-cycle triggers",
     processBlocks(2);
     CHECK(numFor("resFirstErr") == 0.0);
     CHECK(numFor("resEmptyErr") == 0.0);
+    CHECK(csoundGetChannelVarType(engine.getCsound()->GetCsound(), "neverCreated") == nullptr);
     CHECK(numFor("resNumNameCnt") == 0.0);
     CHECK(numFor("resNumIdxCnt") == 0.0);
     CHECK(numFor("resStrNameCnt") == 0.0);
@@ -2389,6 +2390,287 @@ TEST_CASE("cabbageChanged reports channel changes without first-cycle triggers",
     CHECK(stringFor("resStrLive") == "sB");
     CHECK(numFor("resFirstErr") == 0.0);
     CHECK(numFor("resEmptyErr") == 0.0);
+
+    app->addMessageToQueue(CabbageAudioApp::CommandType::StopAudio);
+    app->onIdle();
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    for (unsigned int ch = 0; ch < nOutputChannels; ++ch)
+        delete[] buffer[ch];
+    delete[] buffer;
+    std::filesystem::remove(tempPath);
+}
+
+//==============================================================================
+// TEST: trigger history is per Engine instance. Two instances using the same
+// channel names with different values must each see only their own changes.
+//==============================================================================
+TEST_CASE("plugin instances keep independent trigger history", "[CabbageApp]")
+{
+    ensureValidSettingsFileExists();
+
+    std::filesystem::path tempPath = std::filesystem::temp_directory_path() /
+                                     ("test_instanceTriggerMemo_" + std::to_string(std::time(nullptr)) + ".csd");
+    {
+        std::ofstream tempFile(tempPath);
+        tempFile << TestCsdFiles::instanceTriggerMemo;
+    }
+
+    int nOutputChannels = 2;
+    int nBufferFrames = 512;
+    float** buffer = new float*[nOutputChannels];
+    for (unsigned int ch = 0; ch < nOutputChannels; ++ch)
+    {
+        buffer[ch] = new float[nBufferFrames];
+        memset(buffer[ch], 0, nBufferFrames * sizeof(float));
+    }
+
+    auto makeProcessor = [&]() {
+        auto processor = std::make_unique<CabbageProcessor>(tempPath.string(), std::string{});
+        REQUIRE(processor != nullptr);
+        processor->prepareToPlay(44100.0, nBufferFrames, nBufferFrames);
+        auto& engine = processor->getCabbageEngine();
+        REQUIRE(engine.csdCompiledWithoutError());
+        REQUIRE(engine.getWidgets().size() >= 4);
+        return processor;
+    };
+
+    // Construct two bare processors so no live audio-device stream competes
+    // with the deterministic manual processing below.
+    auto procA = makeProcessor();
+    auto procB = makeProcessor();
+
+    auto& engineA = procA->getCabbageEngine();
+    auto& engineB = procB->getCabbageEngine();
+    engineA.setStringChannel("sharedText", "alpha");
+    engineA.setControlChannel("sharedNum", 0.0f);
+    engineA.updateWidget("sharedLabel", [](nlohmann::json& w) {
+        w["label"]["text"] = "A";
+    });
+    engineB.setStringChannel("sharedText", "beta");
+    engineB.setControlChannel("sharedNum", 0.0f);
+    engineB.updateWidget("sharedLabel", [](nlohmann::json& w) {
+        w["label"]["text"] = "B";
+    });
+
+    // Establish the numeric baseline at zero before changing it to a non-zero
+    // value (the kk trigger form's init pass consumes the first-sight edge).
+    procA->process(buffer, buffer, nBufferFrames);
+    procB->process(buffer, buffer, nBufferFrames);
+
+    auto control = [](cabbage::Engine& engine, const std::string& channel) -> double {
+        return engine.getCsound()->GetControlChannel(channel.c_str());
+    };
+    engineA.setControlChannel("sharedNum", 1.0f);
+    engineB.setControlChannel("sharedNum", 2.0f);
+
+    for (int i = 0; i < 8; ++i)
+    {
+        procA->process(buffer, buffer, nBufferFrames);
+        procB->process(buffer, buffer, nBufferFrames);
+    }
+    CHECK(control(engineA, "resStrTrigCount") == 1.0);
+    CHECK(control(engineA, "resNumTrigCount") == 1.0);
+    CHECK(control(engineA, "resPropTrigCount") == 1.0);
+    CHECK(control(engineA, "resHasLabelKey") == 1.0);
+    CHECK(control(engineB, "resStrTrigCount") == 1.0);
+    CHECK(control(engineB, "resNumTrigCount") == 1.0);
+    CHECK(control(engineB, "resPropTrigCount") == 1.0);
+    CHECK(control(engineB, "resHasLabelKey") == 1.0);
+
+    procA.reset();
+    procB.reset();
+
+    for (unsigned int ch = 0; ch < nOutputChannels; ++ch)
+        delete[] buffer[ch];
+    delete[] buffer;
+    std::filesystem::remove(tempPath);
+}
+
+//==============================================================================
+// TEST: property-reading opcodes are safe while another thread loads widget
+// state. This mirrors a preset menu triggering cabbageLoadState on an async
+// thread while the audio thread reads widget properties.
+//==============================================================================
+TEST_CASE("widget reads are safe during concurrent state loads", "[CabbageApp]")
+{
+    ensureValidSettingsFileExists();
+
+    const char* args[] = {"CabbageApp"};
+    auto app = std::make_unique<CabbageAudioApp>(1, const_cast<char**>(args));
+    REQUIRE(app != nullptr);
+
+    int nOutputChannels = 2;
+    int nBufferFrames = 512;
+    float** buffer = new float*[nOutputChannels];
+    for (unsigned int ch = 0; ch < nOutputChannels; ++ch)
+    {
+        buffer[ch] = new float[nBufferFrames];
+        memset(buffer[ch], 0, nBufferFrames * sizeof(float));
+    }
+
+    std::filesystem::path tempPath = std::filesystem::temp_directory_path() /
+                                     ("test_widgetReadLock_" + std::to_string(std::time(nullptr)) + ".csd");
+    {
+        std::ofstream tempFile(tempPath);
+        tempFile << TestCsdFiles::instanceTriggerMemo;
+    }
+
+    app->setCsoundFile(tempPath.string());
+    app->initialiseCabbage();
+    requireWidgetsResolved(app.get(), 4);
+    app->processor->setCabbageIsReady();
+
+    auto& engine = app->processor->getCabbageEngine();
+    engine.setStringChannel("sharedText", "alpha");
+    engine.setControlChannel("sharedNum", 1.0f);
+    engine.updateWidget("sharedLabel", [](nlohmann::json& w) {
+        w["label"]["text"] = "initial";
+    });
+
+    const nlohmann::json templateState = engine.saveWidgetJsonData(true);
+    REQUIRE(templateState.contains("cabbageWidgetsState"));
+    REQUIRE(templateState["cabbageWidgetsState"].is_array());
+
+    std::atomic<bool> stopLoader{false};
+    std::thread loader([&]() {
+        int iteration = 0;
+        while (!stopLoader.load(std::memory_order_relaxed))
+        {
+            nlohmann::json state = templateState;
+            for (auto& entry : state["cabbageWidgetsState"])
+            {
+                if (!entry.is_object() || !entry.contains("channels"))
+                    continue;
+                bool isLabel = false;
+                for (const auto& ch : entry["channels"])
+                {
+                    if (ch.is_object() && ch.value("id", "") == "sharedLabel")
+                    {
+                        isLabel = true;
+                        break;
+                    }
+                }
+                if (!isLabel)
+                    continue;
+                const char fill = static_cast<char>('a' + (iteration % 26));
+                entry["label"] = {{"text", std::string(64, fill)}};
+                entry["stress"] = std::string(4096 + (iteration % 16) * 256, fill);
+                entry["batch"] = nlohmann::json::array();
+                for (int n = 0; n < 32; ++n)
+                    entry["batch"].push_back(std::string(32, fill));
+            }
+            engine.loadWidgetState(state, true);
+            ++iteration;
+        }
+    });
+
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (std::chrono::steady_clock::now() < deadline)
+    {
+        app->processor->process(buffer, buffer, nBufferFrames);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    stopLoader.store(true, std::memory_order_relaxed);
+    loader.join();
+
+    auto widget = engine.getWidgetCopyById("sharedLabel");
+    REQUIRE(widget.has_value());
+    CHECK((*widget).contains("label"));
+
+    app->addMessageToQueue(CabbageAudioApp::CommandType::StopAudio);
+    app->onIdle();
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    for (unsigned int ch = 0; ch < nOutputChannels; ++ch)
+        delete[] buffer[ch];
+    delete[] buffer;
+    std::filesystem::remove(tempPath);
+}
+
+//==============================================================================
+// TEST: string channels survive a sample-rate re-init and are not claimed as
+// control channels by state saving.
+//==============================================================================
+TEST_CASE("string channel type survives sample-rate reinit", "[CabbageApp]")
+{
+    ensureValidSettingsFileExists();
+
+    const char* args[] = {"CabbageApp"};
+    auto app = std::make_unique<CabbageAudioApp>(1, const_cast<char**>(args));
+    REQUIRE(app != nullptr);
+
+    int nOutputChannels = 2;
+    int nBufferFrames = 512;
+    float** buffer = new float*[nOutputChannels];
+    for (unsigned int ch = 0; ch < nOutputChannels; ++ch)
+    {
+        buffer[ch] = new float[nBufferFrames];
+        memset(buffer[ch], 0, nBufferFrames * sizeof(float));
+    }
+
+    std::filesystem::path tempPath = std::filesystem::temp_directory_path() /
+                                     ("test_sampleRateStringChannel_" + std::to_string(std::time(nullptr)) + ".csd");
+    {
+        std::ofstream tempFile(tempPath);
+        tempFile << TestCsdFiles::sampleRateStringChannel;
+    }
+
+    app->setCsoundFile(tempPath.string());
+    app->initialiseCabbage();
+    requireWidgetsResolved(app.get(), 2);
+    app->processor->setCabbageIsReady();
+
+    std::vector<std::pair<std::string, double>> captured;
+    app->processor->hostCallback = [&](CabbageOpcodeData data) {
+        try
+        {
+            if (data.cabbageJson.contains("value") && data.cabbageJson["value"].is_number())
+                captured.emplace_back(data.channel, data.cabbageJson["value"].get<double>());
+        }
+        catch (...) {}
+        app->hostCallback(data);
+    };
+    auto numFor = [&](const std::string& channel) -> double {
+        for (auto it = captured.rbegin(); it != captured.rend(); ++it)
+        {
+            if (it->first == channel)
+                return it->second;
+        }
+        return 0.0;
+    };
+    auto processBlocks = [&](int blocks) {
+        for (int i = 0; i < blocks; ++i)
+        {
+            app->processor->process(buffer, buffer, nBufferFrames);
+            app->onIdle();
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        }
+    };
+
+    auto& engine = app->processor->getCabbageEngine();
+    engine.setStringChannel("choice", "Preset A");
+    processBlocks(2);
+    const CS_TYPE* typeBefore = csoundGetChannelVarType(engine.getCsound()->GetCsound(), "choice");
+    REQUIRE(typeBefore != nullptr);
+    REQUIRE(typeBefore->varTypeName != nullptr);
+    CHECK(std::string(typeBefore->varTypeName) == "S");
+
+    // Recreate Csound at 48 kHz (the host first starts at 44.1 kHz, then
+    // re-activates at the project sample rate).
+    app->processor->prepareToPlay(48000.0, nBufferFrames, nBufferFrames);
+    // A save right after re-init used to claim the missing string channel as
+    // a numeric control channel.
+    app->processor->savePluginState();
+
+    const CS_TYPE* typeAfter = csoundGetChannelVarType(engine.getCsound()->GetCsound(), "choice");
+    REQUIRE(typeAfter != nullptr);
+    REQUIRE(typeAfter->varTypeName != nullptr);
+    CHECK(std::string(typeAfter->varTypeName) == "S");
+
+    engine.setStringChannel("choice", "Preset B");
+    processBlocks(3);
+    CHECK(numFor("choiceTrigCount") >= 1.0);
 
     app->addMessageToQueue(CabbageAudioApp::CommandType::StopAudio);
     app->onIdle();

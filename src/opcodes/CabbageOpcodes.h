@@ -36,54 +36,52 @@
 #define IS_OK 0
 #define NOT_OK 1
 
-// Process-wide memo for trigger opcodes (cabbageJsonGet-with-trigger and
-// cabbageGet-with-trigger: "fire when the result changed").
+// Per-Engine memo for trigger opcodes (cabbageJsonGet-with-trigger and
+// cabbageGet-with-trigger: "fire when the result changed"). Each Engine owns
+// its own memo so plugin instances never consume each other's edges, and
+// removing an instance releases its history.
 // Rationale: Csound allocates opcode instances as raw memory and never runs
-// C++ constructors, so per-instance std::string state is fatal (harmless on
-// libc++ thanks to SSO, instant UB on libstdc++/MSVC). Keying by content
-// keeps sharing transparent: a missing entry behaves exactly like a freshly
-// constructed empty previous-result.
+// C++ constructors, so per-opcode std::string state is fatal (harmless on
+// libc++ thanks to SSO, instant UB on libstdc++/MSVC).
 struct TriggerMemo
 {
     std::mutex mutex;
     std::map<std::string, std::string> lastResults; // key: subject + '\x1F' + path
+
+    // Returns true when newResult differs from the recorded result for key
+    // (or key is unseen and newResult is non-empty), and records newResult.
+    // Thread-safe.
+    bool check(const std::string &key, const std::string &newResult)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (lastResults.size() > 4096)
+            lastResults.clear();
+        auto it = lastResults.find(key);
+        const bool changed = (it == lastResults.end()) ? !newResult.empty() : (it->second != newResult);
+        lastResults[key] = newResult;
+        return changed;
+    }
 };
 
-// Returns true when newResult differs from the recorded result for key
-// (or key is unseen and newResult is non-empty), and records newResult.
-// Thread-safe. Entries are bounded in practice by distinct subscriptions.
-inline bool checkTriggerChanged(const std::string &key, const std::string &newResult)
+// Numeric counterpart of the above. Uses exact != comparison: an unseen key
+// behaves like a freshly zero-initialised value and reports changed iff
+// newValue != 0.
+struct NumericTriggerMemo
 {
-    static TriggerMemo memo;
-    std::lock_guard<std::mutex> lock(memo.mutex);
-    if (memo.lastResults.size() > 4096)
-        memo.lastResults.clear();
-    auto it = memo.lastResults.find(key);
-    const bool changed = (it == memo.lastResults.end()) ? !newResult.empty() : (it->second != newResult);
-    memo.lastResults[key] = newResult;
-    return changed;
-}
+    std::mutex mutex;
+    std::map<std::string, MYFLT> lastValues; // key: channel
 
-// Numeric counterpart of the above, for value getters such as the trigger
-// forms of cabbageGetValue. Uses exact != comparison, matching the previous
-// per-instance currentValue logic. An unseen key behaves like a freshly
-// zero-initialised instance: it reports changed iff newValue != 0.
-inline bool checkTriggerChanged(const std::string &key, MYFLT newValue)
-{
-    struct NumericTriggerMemo
+    bool check(const std::string &key, MYFLT newValue)
     {
-        std::mutex mutex;
-        std::map<std::string, MYFLT> lastValues; // key: channel
-    };
-    static NumericTriggerMemo memo;
-    std::lock_guard<std::mutex> lock(memo.mutex);
-    if (memo.lastValues.size() > 4096)
-        memo.lastValues.clear();
-    auto it = memo.lastValues.find(key);
-    const bool changed = (it == memo.lastValues.end()) ? (newValue != 0) : (it->second != newValue);
-    memo.lastValues[key] = newValue;
-    return changed;
-}
+        std::lock_guard<std::mutex> lock(mutex);
+        if (lastValues.size() > 4096)
+            lastValues.clear();
+        auto it = lastValues.find(key);
+        const bool changed = (it == lastValues.end()) ? (newValue != 0) : (it->second != newValue);
+        lastValues[key] = newValue;
+        return changed;
+    }
+};
 
 struct CabbageOpcodeData
 {

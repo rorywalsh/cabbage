@@ -123,11 +123,30 @@ class Engine
     // Get the number of parameters
     int getNumberOfParameters() { return numberOfParameters; }
 
-    // Get the widgets
+    // Get the widgets (internal/main-thread use; prefer getWidgetCopyById or
+    // getWidgetsCopy for code that can run concurrently with state loads).
     std::vector<nlohmann::json> &getWidgets() { return widgets; }
+
+    // Thread-safe snapshot of all widgets
+    std::vector<nlohmann::json> getWidgetsCopy() const;
 
     // Thread-safe version that returns a copy
     std::optional<nlohmann::json> getWidgetCopyById(const std::string &channel);
+
+    // Ensure every widget channel exists with the correct Csound type. Called
+    // on every engine start/re-init before state restoration.
+    void ensureWidgetChannels();
+
+    // Per-instance trigger history used by cabbageGet/ cabbageGetValue/
+    // cabbageJsonGet trigger forms.
+    bool checkTriggerChanged(const std::string &key, const std::string &newResult)
+    {
+        return stringTriggerMemo.check(key, newResult);
+    }
+    bool checkTriggerChanged(const std::string &key, MYFLT newValue)
+    {
+        return numericTriggerMemo.check(key, newValue);
+    }
     
     // Thread-safe atomic update: read-modify-write
     bool updateWidget(const std::string &channel, std::function<void(nlohmann::json&)> modifier);
@@ -316,6 +335,8 @@ class Engine
     std::atomic<bool> shuttingDown {false};
     mutable std::mutex channelCacheMutex;
     std::unordered_map<std::string, CabbageOpcodeData> channelCache;
+    TriggerMemo stringTriggerMemo;
+    NumericTriggerMemo numericTriggerMemo;
     // Per-block dirty tracking, split by message kind. Value updates (k-rate,
     // e.g. cabbageSetValue) must never clobber pending identifier updates
     // (e.g. cabbageSet "bounds.left") for the same channel within one block,

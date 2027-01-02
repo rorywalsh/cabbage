@@ -12,7 +12,7 @@ instead of stalling the whole binary.
 
 | File | Cases | Tag | What it needs |
 |---|---|---|---|
-| `CabbageAppTests.cpp` | 23 | `[CabbageApp]`, `[CabbageApp][TrigStructs]`, `[CabbageAudioApp::AudioConfig]`, `[CabbageAudioApp]` | Csound + a vscabbage checkout (widget sources) |
+| `CabbageAppTests.cpp` | 26 | `[CabbageApp]`, `[CabbageApp][TrigStructs]`, `[CabbageAudioApp::AudioConfig]`, `[CabbageAudioApp]` | Csound + a vscabbage checkout (widget sources) |
 | `JsoncParsingTests.cpp` | 10 | `[JSONC]` | Csound; two cases also need vscabbage |
 | `TestCsdFiles.h` | — | — | Embedded `.csd` fixtures (no files needed at runtime) |
 | `FileBrowseStub.cpp` | — | — | Stubs the native file dialog |
@@ -65,7 +65,7 @@ Windows ARM:
 
 ---
 
-## `CabbageAppTests.cpp` — 23 cases
+## `CabbageAppTests.cpp` — 26 cases
 
 ### 1. `Basic CabbageApp construction and functionality`
 Builds an app with `--file test.csd`. Sections cover: audio-device scanning does not throw;
@@ -198,7 +198,23 @@ Loads `changedOpcode`, which polls numeric and string channel arrays with the na
 threshold-mode and empty-array variants of `cabbageChanged`. Verifies the first k-cycle
 only seeds the baseline, numeric and string changes trigger independently, threshold
 modes 0/1/2 cross correctly, the last changed channel wins when multiple change in one
-cycle, string transitions (including via empty) trigger, and outputs hold the last change.
+cycle, string transitions (including via empty) trigger, outputs hold the last change,
+and a missing channel is not created as numeric.
+
+### 24. `plugin instances keep independent trigger history`
+Loads two `instanceTriggerMemo` instances simultaneously with different string, numeric
+and widget-property values on identical channel names. Verifies each instance fires only
+once for its own initial value and never consumes the other instance's trigger edges.
+
+### 25. `widget reads are safe during concurrent state loads`
+Runs the `instanceTriggerMemo` instrument (k-rate `cabbageGet`, `cabbageGetValue` and
+`cabbageHasKey`) while another thread repeatedly calls `loadWidgetState` with large
+mutating widget JSON. Verifies property reads stay safe under concurrent state loads.
+
+### 26. `string channel type survives sample-rate reinit`
+Loads `sampleRateStringChannel` at 44.1 kHz, re-initialises at 48 kHz, and saves plugin
+state. Verifies the string channel remains a string channel (not a numeric control
+channel) and the k-rate string trigger opcode still runs.
 
 ---
 
@@ -270,6 +286,8 @@ channel array.
 | `presetSessionPersistence` | preset vs DAW session persistence scope filtering |
 | `presetSessionOpcodes` | `cabbageSaveState`/`cabbageLoadState` preset persistence filtering |
 | `changedOpcode` | `cabbageChanged` change/threshold detection and baseline semantics |
+| `instanceTriggerMemo` | per-instance trigger history and concurrent widget reads |
+| `sampleRateStringChannel` | string channel type across sample-rate re-init |
 
 ## Adding a test
 
