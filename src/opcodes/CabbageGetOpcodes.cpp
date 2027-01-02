@@ -30,12 +30,10 @@ int CabbageDump::dump(int)
     auto *hostData = static_cast<cabbage::Engine *>(csound->host_data());
     const std::string widgetChannel = args.str_data(0).data;
     int indents = in_count() == 2 ? args[1] : 4;
-    for (auto &widget : hostData->getWidgets())
+    const auto widget = hostData->getWidgetCopyById(widgetChannel);
+    if (widget.has_value())
     {
-        if (cabbage::Engine::hasChannel(widget, widgetChannel))
-        {
-            csound->message(widget.dump(indents));
-        }
+        csound->message(widget->dump(indents));
     }
 
     return IS_OK;
@@ -50,12 +48,10 @@ int CabbageDumpWithTrigger::dump(int)
     // trigger printing
     if (args[0] == 1)
     {
-        for (auto &widget : hostData->getWidgets())
+        const auto widget = hostData->getWidgetCopyById(widgetChannel);
+        if (widget.has_value())
         {
-            if (cabbage::Engine::hasChannel(widget, widgetChannel))
-            {
-                csound->message(widget.dump(indents));
-            }
+            csound->message(widget->dump(indents));
         }
     }
     return IS_OK;
@@ -94,12 +90,16 @@ int CabbageGetValueWithTrigger::getValue(int /*mode*/)
     if (in_count() == 0)
         return NOTOK;
 
+    auto *hostData = static_cast<cabbage::Engine *>(csound->host_data());
+    if (!hostData)
+        return NOTOK;
+
     cs_float *value = nullptr;
     if (csound->get_csound()->GetChannelPtr(csound->get_csound(), (void **)&value, inargs.str_data(0).data,
                                             CSOUND_CONTROL_CHANNEL | CSOUND_OUTPUT_CHANNEL) == CSOUND_SUCCESS)
     {
         outargs[0] = *value;
-        outargs[1] = checkTriggerChanged(inargs.str_data(0).data, *value) ? 1 : 0;
+        outargs[1] = hostData->checkTriggerChanged(inargs.str_data(0).data, *value) ? 1 : 0;
     }
 
     return IS_OK;
@@ -113,6 +113,10 @@ int CabbageGetValueStruct::getValue(int /*mode*/)
     if (in_count() == 0)
         return NOTOK;
 
+    auto *hostData = static_cast<cabbage::Engine *>(csound->host_data());
+    if (!hostData)
+        return NOTOK;
+
     auto *out = reinterpret_cast<CS_STRUCT_VAR *>(outargs.data(0));
     if (out == nullptr)
         return NOTOK;
@@ -122,8 +126,8 @@ int CabbageGetValueStruct::getValue(int /*mode*/)
                                             CSOUND_CONTROL_CHANNEL | CSOUND_OUTPUT_CHANNEL) == CSOUND_SUCCESS)
     {
         // Same trigger rule as the kk overload: fire whenever the channel
-        // value differs from the memoised one for this channel.
-        const cs_float trig = checkTriggerChanged(inargs.str_data(0).data, *value) ? 1 : 0;
+        // value differs from the engine's memoised one for this channel.
+        const cs_float trig = hostData->checkTriggerChanged(inargs.str_data(0).data, *value) ? 1 : 0;
 
         out->members[0]->value = *value;
         out->members[1]->value = trig;
@@ -166,6 +170,10 @@ int CabbageGetValueStringWithTrigger::getValue(int /*rate*/)
     if (in_count() == 0)
         return NOTOK;
 
+    auto *hostData = static_cast<cabbage::Engine *>(csound->host_data());
+    if (!hostData)
+        return NOTOK;
+
     std::string channel = inargs.str_data(0).data;
 
     cs_float *value = nullptr;
@@ -176,11 +184,9 @@ int CabbageGetValueStringWithTrigger::getValue(int /*rate*/)
         if (channelString == nullptr)
             channelString = "";
 
-        // Shared trigger memo, keyed by channel (same as cabbageGet Sk):
-        // loop-safe, unlike the former per-instance cache.
-        // NOTE: the former trigOnInit second input was unreachable (this
-        // signature carries a single S input) and has been removed.
-        outargs[1] = checkTriggerChanged(channel, channelString) ? 1 : 0;
+        // Engine-owned trigger memo, keyed by channel (same as cabbageGet Sk):
+        // loop-safe and isolated per plugin instance.
+        outargs[1] = hostData->checkTriggerChanged(channel, channelString) ? 1 : 0;
 
         // Owned copy (see CabbageGetValueString above).
         outargs.str_data(0).data = csound->strdup(const_cast<char *>(channelString));
@@ -202,6 +208,10 @@ int CabbageGetValueStringStruct::kperf()
     if (in_count() == 0)
         return NOTOK;
 
+    auto *hostData = static_cast<cabbage::Engine *>(csound->host_data());
+    if (!hostData)
+        return NOTOK;
+
     auto *out = reinterpret_cast<CS_STRUCT_VAR *>(outargs.data(0));
     if (out == nullptr)
         return NOTOK;
@@ -215,11 +225,10 @@ int CabbageGetValueStringStruct::kperf()
     if (channelString == nullptr)
         channelString = (char *)"";
 
-    // Shared trigger memo, keyed by channel (same memo as the Sk overload,
-    // so both agree edge-for-edge). First sight of a non-empty string fires,
-    // matching the cabbageGet Sk convention.
+    // Same Engine-owned trigger memo as the Sk overload, so both agree
+    // edge-for-edge. First sight of a non-empty string fires.
     std::string channel = inargs.str_data(0).data;
-    const cs_float trig = checkTriggerChanged(channel, channelString) ? 1 : 0;
+    const cs_float trig = hostData->checkTriggerChanged(channel, channelString) ? 1 : 0;
 
     cabbageWriteStrMember(csound->get_csound(), out, 0, channelString);
     out->members[1]->value = trig;
@@ -239,27 +248,25 @@ int CabbageGetMYFLT::getIdentifier(int /*init*/)
     if (in_count() == 2)
     {
         CabbageOpcodeData data = getIdentData(csound, inargs, true, 0, 1);
-        for (auto &widget : hostData->getWidgets())
+        const auto valOpt = hostData->getWidgetPropertyCopy(data.channel, data.identifier);
+        if (valOpt.has_value())
         {
-            if (cabbage::Engine::hasChannel(widget, data.channel))
+            auto val = *valOpt;
+            if (val.is_null())
             {
-                auto val = getJsonValue(widget, data.identifier);
-                if (val.is_null())
-                {
-                    csound->message("cabbageGet: property '" + data.identifier + "' not found on channel '" + data.channel + "'");
-                    return NOTOK;
-                }
-                try {
-                    if (val.is_boolean())
-                        outargs[0] = val.get<bool>() ? 1.0 : 0.0;
-                    else
-                        outargs[0] = val.get<cs_float>();
-                }
-                catch (const nlohmann::json::exception &e)
-                {
-                    csound->message(std::string("cabbageGet: type error for property '") + data.identifier + "': " + e.what());
-                    return NOTOK;
-                }
+                csound->message("cabbageGet: property '" + data.identifier + "' not found on channel '" + data.channel + "'");
+                return NOTOK;
+            }
+            try {
+                if (val.is_boolean())
+                    outargs[0] = val.get<bool>() ? 1.0 : 0.0;
+                else
+                    outargs[0] = val.get<cs_float>();
+            }
+            catch (const nlohmann::json::exception &e)
+            {
+                csound->message(std::string("cabbageGet: type error for property '") + data.identifier + "': " + e.what());
+                return NOTOK;
             }
         }
     }
@@ -268,16 +275,13 @@ int CabbageGetMYFLT::getIdentifier(int /*init*/)
         // if only a channel string is passed in, then get the current value of that channel
         // this is basically the same as the chnget opcode
         CabbageOpcodeData data = getIdentData(csound, inargs, true, 0, 0);
-        for (auto &widget : hostData->getWidgets())
+        if (hostData->hasWidget(data.channel))
         {
-            if (cabbage::Engine::hasChannel(widget, data.channel))
+            if (csound->get_csound()->GetChannelPtr(csound->get_csound(), (void **)&value, inargs.str_data(0).data,
+                                                    CSOUND_CONTROL_CHANNEL | CSOUND_OUTPUT_CHANNEL) ==
+                CSOUND_SUCCESS)
             {
-                if (csound->get_csound()->GetChannelPtr(csound->get_csound(), (void **)&value, inargs.str_data(0).data,
-                                                        CSOUND_CONTROL_CHANNEL | CSOUND_OUTPUT_CHANNEL) ==
-                    CSOUND_SUCCESS)
-                {
-                    outargs[0] = *value;
-                }
+                outargs[0] = *value;
             }
         }
     }
@@ -296,27 +300,25 @@ int CabbageGetString::getIdentifier(int /*init*/)
     if (in_count() == 2) // irate version
     {
         CabbageOpcodeData data = getIdentData(csound, inargs, true, 0, 1);
-        for (auto &widget : hostData->getWidgets())
+        const auto valOpt = hostData->getWidgetPropertyCopy(data.channel, data.identifier);
+        if (valOpt.has_value())
         {
-            if (cabbage::Engine::hasChannel(widget, data.channel))
+            auto val = *valOpt;
+            if (val.is_null())
             {
-                auto val = getJsonValue(widget, data.identifier);
-                if (val.is_null())
-                {
-                    csound->message("cabbageGet: property '" + data.identifier + "' not found on channel '" + data.channel + "'");
-                    return NOTOK;
-                }
-                try
-                {
-                    auto output = val.get<std::string>();
-                    outargs.str_data(0).size = int(strlen(output.c_str()) + 1);
-                    outargs.str_data(0).data = csound->strdup(output.data());
-                }
-                catch (const nlohmann::json::exception &e)
-                {
-                    csound->message(std::string("cabbageGet: type error for property '") + data.identifier + "': " + e.what());
-                    return NOTOK;
-                }
+                csound->message("cabbageGet: property '" + data.identifier + "' not found on channel '" + data.channel + "'");
+                return NOTOK;
+            }
+            try
+            {
+                auto output = val.get<std::string>();
+                outargs.str_data(0).size = int(strlen(output.c_str()) + 1);
+                outargs.str_data(0).data = csound->strdup(output.data());
+            }
+            catch (const nlohmann::json::exception &e)
+            {
+                csound->message(std::string("cabbageGet: type error for property '") + data.identifier + "': " + e.what());
+                return NOTOK;
             }
         }
     }
@@ -334,41 +336,39 @@ int CabbageGetStringArray::getIdentifier(int /*init*/)
     if (in_count() == 2) // irate version
     {
         CabbageOpcodeData data = getIdentData(csound, inargs, true, 0, 1);
-        for (auto &widget : hostData->getWidgets())
+        const auto valOpt = hostData->getWidgetPropertyCopy(data.channel, data.identifier);
+        if (valOpt.has_value())
         {
-            if (cabbage::Engine::hasChannel(widget, data.channel))
+            auto val = *valOpt;
+            if (val.is_null())
             {
-                auto val = getJsonValue(widget, data.identifier);
-                if (val.is_null())
-                {
-                    csound->message("cabbageGet: property '" + data.identifier + "' not found on channel '" + data.channel + "'");
-                    return NOTOK;
-                }
-                std::vector<std::string> items;
-                try { items = val.get<std::vector<std::string>>(); }
-                catch (const nlohmann::json::exception &e)
-                {
-                    csound->message(std::string("cabbageGet: type error for property '") + data.identifier + "': " + e.what());
-                    return NOTOK;
-                }
-                csnd::Vector<STRINGDAT>& out = outargs.vector_data<STRINGDAT>(0);
-                out.init(csound, static_cast<int>(items.size()), this->insdshead);
-                if (items.empty())
-                    continue;
-                // Detach shared storage before writing (see CabbageJsonOpcodes).
-                STRINGDAT *dest = out.writable_data_init(csound, this->insdshead);
-                if (dest == nullptr)
-                {
-                    csound->message("cabbageGet: could not acquire writable array storage");
-                    continue;
-                }
-                int index = 0;
-                for( auto& item : items)
-                {
-                    dest[index].size = static_cast<int>(item.size() + 1); // +1 to include null terminator
-                    dest[index].data = csound->strdup((char*)item.c_str());
-                    index++;
-                }
+                csound->message("cabbageGet: property '" + data.identifier + "' not found on channel '" + data.channel + "'");
+                return NOTOK;
+            }
+            std::vector<std::string> items;
+            try { items = val.get<std::vector<std::string>>(); }
+            catch (const nlohmann::json::exception &e)
+            {
+                csound->message(std::string("cabbageGet: type error for property '") + data.identifier + "': " + e.what());
+                return NOTOK;
+            }
+            csnd::Vector<STRINGDAT>& out = outargs.vector_data<STRINGDAT>(0);
+            out.init(csound, static_cast<int>(items.size()), this->insdshead);
+            if (items.empty())
+                return IS_OK;
+            // Detach shared storage before writing (see CabbageJsonOpcodes).
+            STRINGDAT *dest = out.writable_data_init(csound, this->insdshead);
+            if (dest == nullptr)
+            {
+                csound->message("cabbageGet: could not acquire writable array storage");
+                return NOT_OK;
+            }
+            int index = 0;
+            for( auto& item : items)
+            {
+                dest[index].size = static_cast<int>(item.size() + 1); // +1 to include null terminator
+                dest[index].data = csound->strdup((char*)item.c_str());
+                index++;
             }
         }
     }
@@ -385,29 +385,27 @@ int CabbageGetStringWithTrigger::getIdentifier(int /*init*/)
     if (in_count() == 2)
     {
         CabbageOpcodeData data = getIdentData(csound, inargs, true, 0, 1);
-        for (auto &widget : hostData->getWidgets())
+        const auto valOpt = hostData->getWidgetPropertyCopy(data.channel, data.identifier);
+        if (valOpt.has_value())
         {
-            if (cabbage::Engine::hasChannel(widget, data.channel))
+            auto val = *valOpt;
+            if (val.is_null())
             {
-                auto val = getJsonValue(widget, data.identifier);
-                if (val.is_null())
-                {
-                    csound->message("cabbageGet: property '" + data.identifier + "' not found on channel '" + data.channel + "'");
-                    return NOTOK;
-                }
-                std::string str;
-                try { str = val.get<std::string>(); }
-                catch (const nlohmann::json::exception &e)
-                {
-                    csound->message(std::string("cabbageGet: type error for property '") + data.identifier + "': " + e.what());
-                    return NOTOK;
-                }
-
-                outargs[1] = checkTriggerChanged(data.channel + '\x1F' + data.identifier, str) ? 1 : 0;
-
-                outargs.str_data(0).size = int(strlen(str.c_str()) + 1);
-                outargs.str_data(0).data = csound->strdup(str.data());
+                csound->message("cabbageGet: property '" + data.identifier + "' not found on channel '" + data.channel + "'");
+                return NOTOK;
             }
+            std::string str;
+            try { str = val.get<std::string>(); }
+            catch (const nlohmann::json::exception &e)
+            {
+                csound->message(std::string("cabbageGet: type error for property '") + data.identifier + "': " + e.what());
+                return NOTOK;
+            }
+
+            outargs[1] = hostData->checkTriggerChanged(data.channel + '\x1F' + data.identifier, str) ? 1 : 0;
+
+            outargs.str_data(0).size = int(strlen(str.c_str()) + 1);
+            outargs.str_data(0).data = csound->strdup(str.data());
         }
     }
 
@@ -424,33 +422,31 @@ int CabbageGetStringStruct::getIdentifier(int /*init*/)
     if (in_count() == 2)
     {
         CabbageOpcodeData data = getIdentData(csound, inargs, true, 0, 1);
-        for (auto &widget : hostData->getWidgets())
+        const auto valOpt = hostData->getWidgetPropertyCopy(data.channel, data.identifier);
+        if (valOpt.has_value())
         {
-            if (cabbage::Engine::hasChannel(widget, data.channel))
+            auto val = *valOpt;
+            if (val.is_null())
             {
-                auto val = getJsonValue(widget, data.identifier);
-                if (val.is_null())
-                {
-                    csound->message("cabbageGet: property '" + data.identifier + "' not found on channel '" + data.channel + "'");
-                    return NOTOK;
-                }
-                std::string str;
-                try { str = val.get<std::string>(); }
-                catch (const nlohmann::json::exception &e)
-                {
-                    csound->message(std::string("cabbageGet: type error for property '") + data.identifier + "': " + e.what());
-                    return NOTOK;
-                }
-
-                auto *out = reinterpret_cast<CS_STRUCT_VAR *>(outargs.data(0));
-                if (out == nullptr)
-                    return NOTOK;
-
-                // Same shared trigger memo as the Sk overload.
-                const cs_float trig = checkTriggerChanged(data.channel + '\x1F' + data.identifier, str) ? 1 : 0;
-                cabbageWriteStrMember(csound->get_csound(), out, 0, str.c_str());
-                out->members[1]->value = trig;
+                csound->message("cabbageGet: property '" + data.identifier + "' not found on channel '" + data.channel + "'");
+                return NOTOK;
             }
+            std::string str;
+            try { str = val.get<std::string>(); }
+            catch (const nlohmann::json::exception &e)
+            {
+                csound->message(std::string("cabbageGet: type error for property '") + data.identifier + "': " + e.what());
+                return NOTOK;
+            }
+
+            auto *out = reinterpret_cast<CS_STRUCT_VAR *>(outargs.data(0));
+            if (out == nullptr)
+                return NOTOK;
+
+            // Same Engine-owned trigger memo as the Sk overload.
+            const cs_float trig = hostData->checkTriggerChanged(data.channel + '\x1F' + data.identifier, str) ? 1 : 0;
+            cabbageWriteStrMember(csound->get_csound(), out, 0, str.c_str());
+            out->members[1]->value = trig;
         }
     }
 
@@ -471,29 +467,9 @@ int CabbageWidgetHasKey::check()
         return IS_OK;
 
     CabbageOpcodeData data = getIdentData(csound, inargs, true, 0, 1);
-
-    for (auto &widget : hostData->getWidgets())
-    {
-        if (cabbage::Engine::hasChannel(widget, data.channel))
-        {
-            // Traverse dot-notation path to check existence
-            auto keys = split(data.identifier, '.');
-            const nlohmann::json *current = &widget;
-            bool found = true;
-            for (const auto &key : keys)
-            {
-                if (current->contains(key))
-                    current = &(*current)[key];
-                else
-                {
-                    found = false;
-                    break;
-                }
-            }
-            outargs[0] = found ? 1 : 0;
-            return IS_OK;
-        }
-    }
+    const auto foundOpt = hostData->widgetHasProperty(data.channel, data.identifier);
+    if (foundOpt.has_value())
+        outargs[0] = *foundOpt ? 1.0 : 0.0;
 
     return IS_OK;
 }

@@ -207,6 +207,12 @@ void CabbageProcessor::initialiseAudioEngine()
         return;
     }
 
+    // Recreate every widget channel with its declared type on every start.
+    // addParameters() is first-init only (it also registers DAW parameters),
+    // but sample-rate re-inits rebuild Csound from scratch and must not leave
+    // string channels missing for the first opcode/state call to claim.
+    cabbage.ensureWidgetChannels();
+
     if (configChanged)
     {
         // The host switched to a different config — sync our stored totals.

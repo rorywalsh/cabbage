@@ -721,45 +721,226 @@ std::optional<std::reference_wrapper<nlohmann::json>> Engine::findWidgetInArray(
     return std::nullopt;
 }
 
+// Thread-safe snapshot of all widgets
+std::vector<nlohmann::json> Engine::getWidgetsCopy() const
+{
+    std::lock_guard<std::mutex> lock(widgetsMutex);
+    return widgets;
+}
+
+// Ensure every declared widget channel exists with the correct Csound type.
+// On sample-rate/config re-init Csound is rebuilt from scratch and
+// addParameters() is intentionally not repeated, so string channels must be
+// recreated here before any state save/load or orchestra access can claim the
+// name with a different channel type.
+void Engine::ensureWidgetChannels()
+{
+    if (!csound)
+        return;
+
+    CSOUND *raw = csound->GetCsound();
+    if (raw == nullptr)
+        return;
+
+    auto widgetsCopy = getWidgetsCopy();
+
+    std::function<void(const nlohmann::json &)> visit = [&](const nlohmann::json &widget)
+    {
+        if (!widget.is_object())
+            return;
+
+        if (widget.contains("channels") && widget["channels"].is_array())
+        {
+            for (const auto &ch : widget["channels"])
+            {
+                if (!ch.is_object() || !ch.contains("id") || !ch["id"].is_string())
+                    continue;
+
+                const std::string channel = cabbage::Parser::removeQuotes(ch["id"].get<std::string>());
+                if (channel.empty() || csoundGetChannelVarType(raw, channel.c_str()) != nullptr)
+                    continue;
+
+                const bool isStringChannel = ch.contains("type") && ch["type"].is_string() &&
+                                             ch["type"].get<std::string>() == "string";
+                if (isStringChannel)
+                {
+                    const std::string initial = ch.value("stringValue", std::string{});
+                    csound->SetStringChannel(channel.c_str(), initial.c_str());
+                }
+                else
+                {
+                    float value = 0.0f;
+                    if (ch.contains("range") && ch["range"].is_object())
+                    {
+                        const auto &range = ch["range"];
+                        if (range.contains("value") && range["value"].is_number())
+                            value = range["value"].get<float>();
+                        else if (range.contains("defaultValue") && range["defaultValue"].is_number())
+                            value = range["defaultValue"].get<float>();
+                    }
+                    setControlChannel(channel, value);
+                }
+            }
+        }
+        else if (widget.contains("id") && widget["id"].is_string())
+        {
+            const std::string channel = cabbage::Parser::removeQuotes(widget["id"].get<std::string>());
+            if (!channel.empty() && csoundGetChannelVarType(raw, channel.c_str()) == nullptr)
+            {
+                float value = 0.0f;
+                if (widget.contains("value") && widget["value"].is_number())
+                    value = widget["value"].get<float>();
+                setControlChannel(channel, value);
+            }
+        }
+
+        if (widget.contains("children") && widget["children"].is_array())
+        {
+            for (const auto &child : widget["children"])
+                visit(child);
+        }
+    };
+
+    for (const auto &widget : widgetsCopy)
+        visit(widget);
+}
+
+namespace
+{
+const nlohmann::json *findWidgetInArrayConst(const nlohmann::json &array, const std::string &channel)
+{
+    if (!array.is_array())
+        return nullptr;
+    for (const auto &w : array)
+    {
+        if (!w.is_object())
+            continue;
+        if (w.contains("channels") && w["channels"].is_array())
+        {
+            for (const auto &ch : w["channels"])
+            {
+                if (ch.is_object() && ch.contains("id") && ch["id"].is_string() &&
+                    cabbage::Parser::removeQuotes(ch["id"]) == channel)
+                    return &w;
+            }
+        }
+        if (w.contains("id") && w["id"].is_string() &&
+            cabbage::Parser::removeQuotes(w["id"]) == channel)
+            return &w;
+        if (w.contains("children") && w["children"].is_array())
+        {
+            if (const auto *child = findWidgetInArrayConst(w["children"], channel))
+                return child;
+        }
+    }
+    return nullptr;
+}
+
+bool resolveJsonPath(const nlohmann::json &root, const std::string &path, const nlohmann::json *&out)
+{
+    out = nullptr;
+    if (path.empty())
+        return false;
+
+    const nlohmann::json *current = &root;
+    size_t start = 0;
+    while (true)
+    {
+        const size_t dot = path.find('.', start);
+        const std::string key = (dot == std::string::npos) ? path.substr(start) : path.substr(start, dot - start);
+        if (key.empty())
+            return false;
+        const bool numeric = std::all_of(key.begin(), key.end(), ::isdigit);
+        if (current->is_array() && numeric)
+        {
+            const size_t idx = std::stoul(key);
+            if (idx >= current->size())
+                return false;
+            current = &(*current)[idx];
+        }
+        else if (current->is_object() && current->contains(key))
+        {
+            current = &(*current)[key];
+        }
+        else
+        {
+            return false;
+        }
+        if (dot == std::string::npos)
+            break;
+        start = dot + 1;
+    }
+    out = current;
+    return true;
+}
+}
+
+const nlohmann::json *Engine::findWidgetByIdUnlocked(const std::string &channel) const
+{
+    for (const auto &w : widgets)
+    {
+        if (!w.is_object())
+            continue;
+        if (w.contains("channels") && w["channels"].is_array())
+        {
+            for (const auto &ch : w["channels"])
+            {
+                if (ch.is_object() && ch.contains("id") && ch["id"].is_string() &&
+                    cabbage::Parser::removeQuotes(ch["id"]) == channel)
+                    return &w;
+            }
+        }
+        if (w.contains("id") && w["id"].is_string() &&
+            cabbage::Parser::removeQuotes(w["id"]) == channel)
+            return &w;
+        if (w.contains("children") && w["children"].is_array())
+        {
+            if (const auto *child = findWidgetInArrayConst(w["children"], channel))
+                return child;
+        }
+    }
+    return nullptr;
+}
+
 // Overload for std::vector<nlohmann::json>
 // Thread-safe version that returns a copy
 std::optional<nlohmann::json> Engine::getWidgetCopyById(const std::string &channel)
 {
     std::lock_guard<std::mutex> lock(widgetsMutex);
-    
-    for (const auto &w : widgets)
-    {
-        if (!w.is_object())
-            continue;
-            
-        // Check channels array
-        if (w.contains("channels") && w["channels"].is_array())
-        {
-            for (const auto &ch : w["channels"])
-            {
-                if (ch.is_object() && ch.contains("id") && ch["id"].is_string() && 
-                    cabbage::Parser::removeQuotes(ch["id"]) == channel)
-                {
-                    return w; // Return a copy
-                }
-            }
-        }
+    const auto *widget = findWidgetByIdUnlocked(channel);
+    if (widget == nullptr)
+        return std::nullopt;
+    return *widget;
+}
 
-        if (w.contains("id") && w["id"].is_string() && 
-            cabbage::Parser::removeQuotes(w["id"]) == channel)
-        {
-            return w; // Return a copy
-        }
-        
-        // Check children recursively
-        if (w.contains("children") && w["children"].is_array())
-        {
-            auto childOpt = findWidgetInArray(const_cast<nlohmann::json&>(w["children"]), channel);
-            if (childOpt)
-                return childOpt->get(); // Return a copy
-        }
-    }
-    return std::nullopt;
+bool Engine::hasWidget(const std::string &channel) const
+{
+    std::lock_guard<std::mutex> lock(widgetsMutex);
+    return findWidgetByIdUnlocked(channel) != nullptr;
+}
+
+std::optional<nlohmann::json> Engine::getWidgetPropertyCopy(const std::string &channel,
+                                                            const std::string &identifier) const
+{
+    std::lock_guard<std::mutex> lock(widgetsMutex);
+    const auto *widget = findWidgetByIdUnlocked(channel);
+    if (widget == nullptr)
+        return std::nullopt;
+    const nlohmann::json *value = nullptr;
+    if (!resolveJsonPath(*widget, identifier, value) || value == nullptr)
+        return nlohmann::json(nullptr);
+    return *value;
+}
+
+std::optional<bool> Engine::widgetHasProperty(const std::string &channel,
+                                              const std::string &identifier) const
+{
+    std::lock_guard<std::mutex> lock(widgetsMutex);
+    const auto *widget = findWidgetByIdUnlocked(channel);
+    if (widget == nullptr)
+        return std::nullopt;
+    const nlohmann::json *value = nullptr;
+    return resolveJsonPath(*widget, identifier, value);
 }
 
 // Thread-safe atomic update: read-modify-write
@@ -1677,6 +1858,11 @@ nlohmann::json Engine::saveWidgetChannelData(const std::unordered_set<std::strin
             {
                 if (channel.is_object() && channel.contains("id") && channel["id"].is_string())
                 {
+                    const bool isStringChannel = channel.contains("type") && channel["type"].is_string() &&
+                                                 channel["type"].get<std::string>() == "string";
+                    if (isStringChannel)
+                        continue;
+
                     const std::string channelId = channel["id"].get<std::string>();
                     cs_float* channelPtr = nullptr;
                     if (csoundGetChannelPtr(csound->GetCsound(), (void**)&channelPtr, channelId.c_str(),

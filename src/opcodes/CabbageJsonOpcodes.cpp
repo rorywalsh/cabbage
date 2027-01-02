@@ -17,6 +17,7 @@
  * along with Cabbage3.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "../Cabbage.h"
 #include "CabbageJsonOpcodes.h"
 
 namespace
@@ -168,6 +169,9 @@ int CabbageJsonGetStringWithTrigger::kperf()
 {
     if (in_count() != 2)
         return IS_OK;
+    auto *hostData = static_cast<cabbage::Engine *>(csound->host_data());
+    if (!hostData)
+        return NOTOK;
     std::string docText = safeString(inargs.str_data(0));
     std::string path = safeString(inargs.str_data(1));
     std::string result;
@@ -178,7 +182,7 @@ int CabbageJsonGetStringWithTrigger::kperf()
         if (v != nullptr)
             result = jsonToString(*v);
     }
-    outargs[1] = checkTriggerChanged(docText + '\x1F' + path, result) ? 1 : 0;
+    outargs[1] = hostData->checkTriggerChanged(docText + '\x1F' + path, result) ? 1 : 0;
     outargs.str_data(0).size = int(result.size()) + 1;
     outargs.str_data(0).data = csound->strdup(const_cast<char *>(result.c_str()));
     return IS_OK;
@@ -191,6 +195,10 @@ int CabbageJsonGetStringStruct::kperf()
 {
     if (in_count() != 2)
         return IS_OK;
+
+    auto *hostData = static_cast<cabbage::Engine *>(csound->host_data());
+    if (!hostData)
+        return NOTOK;
 
     auto *out = reinterpret_cast<CS_STRUCT_VAR *>(outargs.data(0));
     if (out == nullptr)
@@ -207,8 +215,8 @@ int CabbageJsonGetStringStruct::kperf()
             result = jsonToString(*v);
     }
 
-    // Same shared trigger memo as the Sk overload.
-    const cs_float trig = checkTriggerChanged(docText + '\x1F' + path, result) ? 1 : 0;
+    // Same Engine-owned trigger memo as the Sk overload.
+    const cs_float trig = hostData->checkTriggerChanged(docText + '\x1F' + path, result) ? 1 : 0;
     cabbageWriteStrMember(csound->get_csound(), out, 0, result.c_str());
     out->members[1]->value = trig;
     return IS_OK;

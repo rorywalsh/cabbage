@@ -195,8 +195,9 @@ int CabbageGetWidgetIds::getIds()
 
     // Snapshot the widgets into a json array so the recursive walk below
     // shares one code path for top-level and nested children.
+    const auto widgetsCopy = hostData->getWidgetsCopy();
     nlohmann::json array = nlohmann::json::array();
-    for (const auto &w : hostData->getWidgets())
+    for (const auto &w : widgetsCopy)
         array.push_back(w);
 
     std::vector<std::string> ids;
@@ -232,8 +233,9 @@ int CabbageGetWidgetIdsFiltered::getIds()
     const std::string filterPath = getSafeString(inargs, 0);
     const std::string filterValue = getSafeString(inargs, 1);
 
+    const auto widgetsCopy = hostData->getWidgetsCopy();
     nlohmann::json array = nlohmann::json::array();
-    for (const auto &w : hostData->getWidgets())
+    for (const auto &w : widgetsCopy)
         array.push_back(w);
 
     std::vector<std::string> ids;
